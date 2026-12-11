@@ -85,3 +85,18 @@ A POS manager may call action_family_pos_refresh_challenge on an unchanged
 pending unpaid order. The old challenge is invalidated and a new ten-minute
 challenge (bounded by the grant expiration) is returned. Accepted, declined,
 cancelled and committed orders cannot be renewed. No funds are reserved.
+
+## Experimental full native service refund
+
+The manager action action_family_pos_full_refund requires both POS manager
+and accounting manager rights (or superuser). It accepts no client financial
+values. Only a committed, fully invoiced positive service order with a single
+native pay_later payment and an open session on the same POS is supported.
+No previous refund, reversal, or credit may exist. Native refund creation,
+negative customer-account payment, native posted out_refund and restoration
+of the original commitment occur in one transaction. Both orders are linked
+and protected; repeating the action returns the existing result. This is not
+cash repayment and does not promise settlement/reconciliation; native accounts
+remain the source of truth. Partial refunds, goods, offline flows, taxes changed
+after original sale and session closing must be tested separately. The original
+one-time purchase authorization is not automatically rearmed.
