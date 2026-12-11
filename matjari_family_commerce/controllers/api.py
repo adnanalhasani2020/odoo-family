@@ -29,3 +29,11 @@ class FamilyCommerceAPI(http.Controller):
     def history(self, grant_id, before_id=None):
         return request.env["matjari.family.grant"]._history(record_id(grant_id),
             record_id(before_id) if before_id is not None else None)
+
+    @http.route("/family/v1/commerce/budget", type="jsonrpc", auth="user", methods=["POST"])
+    def budget(self, family_id, scope_id):
+        return request.env["matjari.family.budget"]._get_budget(record_id(family_id), record_id(scope_id))
+
+    @http.route("/family/v1/commerce/budget/set", type="jsonrpc", auth="user", methods=["POST"])
+    def set_budget(self, family_id, scope_id, limit):
+        return request.env["matjari.family.budget"]._set_budget(record_id(family_id), record_id(scope_id), limit)

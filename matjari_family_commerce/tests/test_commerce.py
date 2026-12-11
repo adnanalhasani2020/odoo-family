@@ -41,3 +41,36 @@ class TestCommerce(TransactionCase):
         self.assertTrue(grant.revoked)
         with self.assertRaises(AccessError):
             grant._reserve(buyer, self.env.company, p, 1, "order-4")
+
+    def test_shared_budget_across_members(self):
+        users = self.env["res.users"]
+        owner = users.create({"name": "Budget owner", "login": "budget-owner"})
+        one = users.create({"name": "Budget one", "login": "budget-one"})
+        two = users.create({"name": "Budget two", "login": "budget-two"})
+        identity = self.env["matjari.phone.identity"].sudo()
+        for user, number in [(owner, "+967700000031"), (one, "+967700000032"), (two, "+967700000033")]:
+            identity._bind(user, number, "sms")
+        family = self.env["matjari.family"]
+        fid = family.with_user(owner)._create_family("Shared cap")
+        mids = []
+        for user, number in [(one, "+967700000032"), (two, "+967700000033")]:
+            mid = family.with_user(owner)._invite(fid, number)
+            family.with_user(user)._respond(mid, True)
+            mids.append(mid)
+        scope = self.env["matjari.family.merchant.scope"].create({
+            "company_id": self.env.company.id, "sponsor_id": owner.id, "approved": True})
+        p = self.env["product.product"].create({"name": "Budget product"})
+        now = fields.Datetime.now()
+        grant = self.env["matjari.family.grant"]
+        grants = [grant.browse(grant.with_user(owner)._configure(
+            mid, scope.id, str(now - timedelta(hours=1)), str(now + timedelta(days=1)),
+            100, "allow", p.ids)) for mid in mids]
+        budget = self.env["matjari.family.budget"]
+        budget.with_user(owner)._set_budget(fid, scope.id, 100)
+        with self.assertRaises(AccessError):
+            budget.with_user(one)._set_budget(fid, scope.id, None)
+        grants[0]._reserve(one, self.env.company, p, 60, "shared-1")
+        with self.assertRaises(ValidationError):
+            grants[1]._reserve(two, self.env.company, p, 41, "shared-2")
+        grants[1]._reserve(two, self.env.company, p, 40, "shared-3")
+        self.assertEqual(budget.with_user(owner)._get_budget(fid, scope.id)["remaining"], 0)

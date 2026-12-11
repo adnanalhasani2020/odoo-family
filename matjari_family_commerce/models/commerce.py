@@ -247,8 +247,21 @@ class FamilyGrant(models.Model):
             raise ValidationError(_("Checkout reference already used."))
         if float_compare(grant._used() + amount, grant.limit_amount, precision_rounding=grant.currency_id.rounding) > 0:
             raise ValidationError(_("Spending limit exceeded."))
+        grant._check_shared_cap(amount)
         return spend.create({"grant_id": grant.id, "reference": reference, "amount": amount,
                              "product_ids": [(6, 0, list(selected))]})
+
+    def _check_shared_cap(self, amount):
+        self.ensure_one()
+        budget = self.env["matjari.family.budget"].sudo().search([
+            ("family_id", "=", self.member_id.family_id.id), ("scope_id", "=", self.scope_id.id)],
+            limit=1)
+        if budget and budget.enabled:
+            if budget.currency_id != self.currency_id:
+                raise ValidationError(_("Shared budget currency mismatch."))
+            if float_compare(budget._used() + amount, budget.limit_amount,
+                             precision_rounding=budget.currency_id.rounding) > 0:
+                raise ValidationError(_("Shared family spending limit exceeded."))
 
     def _release_cancelled_commitment(self, reference):
         """Private adapter hook, only after a native cancellation is proven."""

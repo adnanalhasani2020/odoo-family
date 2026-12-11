@@ -65,3 +65,5 @@ localization, and a security review. The API does not implement these external c
 Static checks: `python3 checks/check_addons.py`. A GitHub Actions job runs these checks on main and version branches. These are not Odoo runtime tests.
 
 Confirmed service order cancellation: the native cancellation action restores the family cap only for orders with no invoices, payments, deliveries or stock pickings. Other cancellations/refunds remain unsupported. See docs/sale.md.
+
+Shared merchant budget: `/family/v1/commerce/budget` (family_id, scope_id) and `/family/v1/commerce/budget/set` (family_id, scope_id, limit). Only the family owner may read/change the shared budget. A positive amount enables it; null disables it. It sums existing reserved/posted commitments for all members of that family and merchant, including historical grants, in a single currency. It does not create a second accounting ledger. It is cumulative, not a daily/monthly reset. See `docs/budget.md`.

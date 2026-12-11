@@ -92,6 +92,7 @@ class SaleOrder(models.Model):
         if float_compare(grant._used() + order.amount_total, grant.limit_amount,
                          precision_rounding=grant.currency_id.rounding) > 0:
             raise ValidationError(_("Spending limit exceeded."))
+        grant._check_shared_cap(order.amount_total)
         return order._family_summary()
 
     def _family_summary(self):
