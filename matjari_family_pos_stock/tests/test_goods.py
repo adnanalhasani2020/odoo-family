@@ -1,14 +1,14 @@
 from datetime import timedelta
 
 from odoo import fields
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 from odoo.tests import tagged
 from odoo.addons.point_of_sale.tests.common import CommonPosTest
 
 
 @tagged("post_install", "-at_install")
 class TestFamilyPosGoods(CommonPosTest):
-    def test_native_immediate_goods_delivery(self):
+    def _exercise_goods(self, partial=False):
         users = self.env["res.users"]
         owner = users.create({"name": "Goods sponsor", "login": "family-pos-goods-owner"})
         buyer = users.create({"name": "Goods buyer", "login": "family-pos-goods-buyer"})
@@ -54,8 +54,8 @@ class TestFamilyPosGoods(CommonPosTest):
         self.assertEqual(quant._get_available_quantity(product, source), 3)
         self.assertEqual(order.account_move.state, "posted")
         self.assertEqual(grant._used(), order.amount_total)
-        with self.assertRaises(ValidationError):
-            order.action_family_pos_full_refund()
+        with self.assertRaises(UserError), self.env.cr.savepoint():
+            order.picking_ids.move_ids.write({"quantity": 1})
         # A second draft cannot be prepared when requested stock is unavailable.
         second, _ = self.create_backend_pos_order({
             "pos_config": config, "order_data": {"partner_id": owner.partner_id.id},
@@ -64,3 +64,31 @@ class TestFamilyPosGoods(CommonPosTest):
             second.action_family_pos_prepare(gid)
         self.assertFalse(second.family_pos_status)
         self.assertFalse(second.payment_ids)
+
+        total = order.amount_total
+        if partial:
+            items = [{"line_id": order.lines.id, "quantity": 1}]
+            first = order.action_family_pos_partial_refund("goods-refund-0001", items)
+            first_order = self.env["pos.order"].browse(first["id"])
+            self.assertEqual(first_order.picking_ids.state, "done")
+            self.assertEqual(quant._get_available_quantity(product, source), 4)
+            self.assertEqual(grant._used(), total / 2)
+            self.assertEqual(order.action_family_pos_partial_refund("goods-refund-0001", items), first)
+            result = order.action_family_pos_partial_refund("goods-refund-0002", items)
+        else:
+            result = order.action_family_pos_full_refund()
+        refund = self.env["pos.order"].browse(result["id"])
+        self.assertEqual(refund.picking_ids.state, "done")
+        self.assertEqual(refund.picking_ids.location_dest_id, source)
+        self.assertEqual(refund.account_move.state, "posted")
+        self.assertEqual(refund.account_move.reversed_entry_id, order.account_move)
+        self.assertEqual(quant._get_available_quantity(product, source), 5)
+        self.assertEqual(grant._used(), 0)
+        with self.assertRaises(UserError), self.env.cr.savepoint():
+            refund.picking_ids.move_line_ids.write({"quantity": 3})
+
+    def test_native_immediate_goods_delivery_and_full_refund(self):
+        self._exercise_goods()
+
+    def test_native_immediate_goods_delivery_and_partial_refund(self):
+        self._exercise_goods(partial=True)

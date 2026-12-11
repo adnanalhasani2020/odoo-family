@@ -74,6 +74,14 @@ class PosOrder(models.Model):
         if any(l.product_id.type != "service" for l in self.lines):
             raise ValidationError(_("Install a reviewed family POS stock adapter for goods."))
 
+    def _family_pos_validate_refund_products(self, previous):
+        if any(l.product_id.type != "service" for l in self.lines):
+            raise ValidationError(_("Install a reviewed family POS stock refund adapter for goods."))
+
+    def _family_pos_validate_refund_delivery(self, refund):
+        """Optional stock adapter proves actual return before recording credit."""
+        return
+
     def _family_pos_validate_delivery(self):
         """Optional native stock adapter verifies completion before cap settlement."""
         return
@@ -342,7 +350,7 @@ class PosOrder(models.Model):
                 or len(order.payment_ids) != 1 or method.type != "pay_later"
                 or method not in order.config_id.payment_method_ids
                 or order.config_id.cash_rounding or order.is_tipped or order.is_refund
-                or not order.lines or any(l.product_id.type != "service" or l.qty <= 0 for l in order.lines)
+                or not order.lines or any(l.qty <= 0 for l in order.lines)
                 or invoice.reversal_move_ids.filtered(lambda m: m.state != "cancel") != previous.account_move
                 or order.lines.refund_orderline_ids.order_id != previous
                 or float_compare(invoice.amount_total, order.amount_total, precision_rounding=rounding)
@@ -362,6 +370,7 @@ class PosOrder(models.Model):
                 or float_compare(r.account_move.amount_total, -r.amount_total, precision_rounding=rounding)
                 for r in previous):
             raise ValidationError(_("Previous refund evidence requires accounting review."))
+        order._family_pos_validate_refund_products(previous)
         prior_credit = order.currency_id.round(sum(previous.account_move.mapped("amount_total")))
         if float_compare(prior_credit, spend.refunded_amount, precision_rounding=rounding):
             raise ValidationError(_("Previous refunds do not match the credited commitment."))
@@ -425,6 +434,7 @@ class PosOrder(models.Model):
                 or float_compare(refund.payment_ids.amount, -amount, precision_rounding=rounding)
                 or float_compare(note.amount_total, amount, precision_rounding=rounding)):
             raise ValidationError(_("Native POS refund did not produce the expected posted credit."))
+        working._family_pos_validate_refund_delivery(refund)
         # Credit only after the native refund and its invoice have been posted.
         grant._record_native_credit(order._family_pos_reference(), cumulative, "account.move:%s" % note.id)
         super(PosOrder, refund).write({"family_pos_grant_id": grant.id,
