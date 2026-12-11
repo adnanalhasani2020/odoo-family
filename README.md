@@ -1,8 +1,8 @@
 # Odoo Family | إدارة الأسرة
 
 Independent Odoo addons. This repository contains no Odoo core, phone verification,
-customer/accounting engine or product catalog. Target: Odoo 20.0 (development, not
-yet installation-tested). Install matjari_phone_identity from the corresponding
+customer/accounting engine or product catalog. Target: Odoo 20.0 (development, installation-tested in isolated CI;
+not production-certified). Install matjari_phone_identity from the corresponding
 branch of its independent repository before installing matjari_family.
 
 ## Modules
@@ -12,7 +12,8 @@ branch of its independent repository before installing matjari_family.
 
 - matjari_family_sale: native buyer quotation and merchant confirmation; see docs/sale.md.
 - matjari_family_stock: optional native delivery/return evidence adapter; see docs/stock.md.
-- matjari_family_pos: optional POS relationship discovery and authenticated online eligibility preview and restricted online service checkout; see docs/pos.md.
+- matjari_family_pos: optional POS relationship discovery, online checkout and native service refunds; see docs/pos.md.
+- matjari_family_pos_stock: optional native POS goods delivery and return adapter, including restricted existing lot/serial tracking.
 
 Install by adding this repository and the phone identity repository to addons_path,
 updating the Apps list, and installing the desired module. Use a fresh test database.
@@ -80,7 +81,7 @@ Native merchant discovery: /family/v1/sale/merchant_accounts (family_id, after_c
 
 POS eligibility: `/family/v1/pos/eligibility` (grant_id, config_id, product_ids). This is a read-only preview, explicitly not a payment authorization, reservation, or offline permission. See docs/pos.md.
 
-Experimental POS service checkout: manager prepares a saved native unpaid draft, member previews and explicitly accepts a short-lived challenge, manager finalizes with native customer account payment and invoice under the existing cap transaction. No offline use or goods/returns support. See docs/pos.md.
+Experimental POS service checkout: manager prepares a saved native unpaid draft, member previews and explicitly accepts a short-lived challenge, manager finalizes with native customer account payment and invoice under the existing cap transaction. No offline use. Native refund and optional goods adapters are described in docs/pos.md. See docs/pos.md.
 
 Runtime gate: `bash checks/run_odoo_tests.sh core` or `full` on a trusted host with the real Odoo and private phone checkouts. See docs/runtime_tests.md. Public CI does not expose private dependency source or logs.
 
@@ -104,6 +105,9 @@ Invitation route abuse controls: 10 attempts per UTC hour and 30 per UTC day acr
 
 Mobile grant lists include scope/company IDs, cumulative remaining amount and a server-calculated display status. Owner-only policy audit: `/family/v1/commerce/grant/activity` (grant_id, before_id optional). Status is not basket authorization; see `docs/mobile_grants.md`.
 
-POS member refusal and scoped native order history are available via `/family/v1/pos/checkout/decline` and `/history`. Standard linked POS refunds are blocked until a validated cap-credit workflow exists. Translation is deferred; use native Odoo translation mechanisms and stable API codes rather than hard-coded client-language labels.
+POS member refusal and scoped native order history are available via `/family/v1/pos/checkout/decline` and `/history`. Standard linked POS refunds are blocked; use the dedicated native correction workflow. Translation is deferred; use native Odoo translation mechanisms and stable API codes rather than hard-coded client-language labels.
 
 Cap totals now use native ORM database aggregation for reserved/posted commitments, with mixed-currency rejection; checkout still uses existing locks. POS acceptance requires a 64-character consent digest.
+
+Mobile category tree, barcode search and family-scoped Sale history: see docs/mobile_catalog.md.
+Release readiness and outstanding work: see docs/release_readiness.md.

@@ -9,8 +9,14 @@ class FamilyCommerceAPI(http.Controller):
         return request.env["matjari.family.grant"]._scopes(record_id(family_id))
 
     @http.route("/family/v1/commerce/catalog", type="jsonrpc", auth="user", methods=["POST"])
-    def catalog(self, family_id, scope_id, query="", offset=0):
-        return request.env["matjari.family.grant"]._catalog(record_id(family_id), record_id(scope_id), query, offset)
+    def catalog(self, family_id, scope_id, query="", offset=0, category_id=None):
+        return request.env["matjari.family.grant"]._catalog(record_id(family_id), record_id(scope_id), query, offset,
+            record_id(category_id) if category_id is not None else None)
+
+    @http.route("/family/v1/commerce/catalog/categories", type="jsonrpc", auth="user", methods=["POST"])
+    def catalog_categories(self, family_id, scope_id, parent_id=None, after_id=0):
+        return request.env["matjari.family.grant"]._catalog_categories(record_id(family_id), record_id(scope_id),
+            record_id(parent_id) if parent_id is not None else None, after_id)
 
     @http.route("/family/v1/commerce/grants", type="jsonrpc", auth="user", methods=["POST"])
     def grants(self, family_id):

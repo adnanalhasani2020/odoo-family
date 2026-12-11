@@ -35,8 +35,8 @@ inspect individual test execution and run security/concurrency, UI/offline,
 accounting correction and stock tests separately.
 
 The public Actions job checks syntax and the runtime-log parser only.
-Runtime execution remains pending until the real private environment is
-available. The POS fixture uses native CommonPosTest and deliberately checks
+Runtime execution has succeeded in the private CI environment for pinned
+candidate revisions; see docs/release_readiness.md for scope and remaining gates. The POS fixture uses native CommonPosTest and deliberately checks
 the actual pay_later invoice flow, not a mocked success.
 
 The full profile additionally executes a separate Odoo shell concurrency gate

@@ -37,6 +37,14 @@ class TestFamilySale(TransactionCase):
         self.assertEqual(order.partner_id, sponsor.partner_id)
         self.assertEqual(order.family_buyer_id, buyer)
         self.assertEqual(order.state, "draft")
+        history = orders.with_user(sponsor)._family_order_history(family)["orders"]
+        self.assertEqual([row["id"] for row in history], [order.id])
+        self.assertEqual(history[0]["membership_id"], member)
+        self.assertEqual(orders._family_order_history(family)["orders"][0]["id"], order.id)
+        outsider = users.create({"name": "Unrelated buyer", "login": "sale-history-outsider"})
+        identity._bind(outsider, "+967700000193", "sms")
+        with self.assertRaises(AccessError):
+            orders.with_user(outsider)._family_order_history(family)
         with self.assertRaises(AccessError):
             order.write({"family_grant_id": False})
         with self.assertRaises(AccessError):
