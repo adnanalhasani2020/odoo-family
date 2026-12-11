@@ -100,3 +100,19 @@ cash repayment and does not promise settlement/reconciliation; native accounts
 remain the source of truth. Partial refunds, goods, offline flows, taxes changed
 after original sale and session closing must be tested separately. The original
 one-time purchase authorization is not automatically rearmed.
+
+## Experimental partial service refund
+
+The same dual-authority merchant action accepts a unique request key (16–100
+ASCII letters/digits/hyphen/underscore) and a list of original POS line IDs and
+positive quantities (up to six decimals). It never accepts a price or total.
+Existing posted native refunds must match cumulative family credit; quantities
+and money cannot exceed the original outstanding commitment. A retry with
+the same key and identical line selection returns its original result; a key
+with changed quantities is rejected. Remaining quantities can be refunded by
+another partial request; the full-refund action is not used after partial
+refunds. Original and refund orders remain linked and protected. Partial
+refunds are not cash payments and do not rearm single-purchase grants.
+Rounding discrepancies and changed taxes may require manual review. Runtime
+tests for partial, duplicate, changed-key and over-quantity behavior are
+required before merge; goods and offline checkout remain unsupported.
