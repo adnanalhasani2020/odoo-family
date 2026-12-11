@@ -8,7 +8,7 @@ def verify(log, exit_code):
     if exit_code != 0:
         raise ValueError("Odoo returned a nonzero exit code")
     summaries = re.findall(
-        r"(\d+) failures?,\s*(\d+) errors? (?:of|out of) (\d+) tests?", log
+        r"(\d+) (?:failed|failures?),\s*(\d+) error(?:s|\(s\))? (?:of|out of) (\d+) tests?", log
     )
     if not summaries:
         raise ValueError("No Odoo test summary found")
