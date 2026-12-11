@@ -45,7 +45,7 @@ Authenticated Odoo JSON-RPC routes, session user derived server-side:
 Dates UTC, Odoo datetime format. Grant mode all/allow/deny. Amount limit > 0.
 No portal ACL for underlying models: routes use narrowly scoped private services.
 Commerce scopes are manually approved by Settings administrators for their allowed
-companies as an initial integration boundary, not auto-discovered merchant accounts.
+companies. The sale adapter now discovers candidate merchant relationships from native confirmed orders and posted invoices for the verified owner's exact contact; approval remains separate.
 Product IDs must be active/saleable and either shared or in the merchant company.
 
 ## Checkout contract (server-side only)
@@ -60,7 +60,7 @@ installation/security tests for each Odoo release. No SQLite. No edits to Odoo c
 LGPL-3.0-or-later for newly written addon code.
 
 Production gates: installation and transaction concurrency tests, invitation rate limiting,
-merchant account discovery adapter, native checkout integration tests, mobile family UI,
+merchant account discovery integration tests, native checkout integration tests, mobile family UI,
 localization, and a security review. The API does not implement these external components.
 
 Static checks: `python3 checks/check_addons.py`. A GitHub Actions job runs these checks on main and version branches. These are not Odoo runtime tests.
@@ -74,3 +74,5 @@ Periodic API: /family/v1/commerce/grant/periods (grant_id, limits), /family/v1/c
 Limit increases: authenticated /family/v1/commerce/limit_requests (before_id optional), /submit (grant_id, kind, proposed, reason optional), /decide (request_id, accept), /withdraw (request_id), all under that prefix. kind is total/daily/weekly/monthly. See docs/limit_requests.md.
 
 Credit notes: the sale adapter supports explicitly applying eligible native posted credit notes to family caps, with immutable source links and cumulative credit validation. See docs/credits.md. No separate refund/accounting document is created. Goods credits now require completed physical return evidence through the stock adapter.
+
+Native merchant discovery: /family/v1/sale/merchant_accounts (family_id, after_company_id optional) and /family/v1/sale/merchant_accounts/request (family_id, company_id). Returns existing approvals and evidenced candidates, not credit balances. The existing merchant scope is reused, with approval initially false. See docs/merchant_accounts.md.

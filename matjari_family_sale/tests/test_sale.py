@@ -63,3 +63,40 @@ class TestFamilySale(TransactionCase):
         self.assertTrue(spend.released_at)
         with self.assertRaises(UserError):
             order.write({"state": "draft"})
+
+    def test_native_merchant_discovery(self):
+        users = self.env["res.users"]
+        owner = users.create({"name": "Merchant owner", "login": "merchant-owner"})
+        other = users.create({"name": "Other owner", "login": "merchant-other"})
+        identity = self.env["matjari.phone.identity"].sudo()
+        identity._bind(owner, "+967700000051", "sms")
+        identity._bind(other, "+967700000052", "sms")
+        families = self.env["matjari.family"]
+        fid = families.with_user(owner)._create_family("Merchant discovery")
+        other_id = families.with_user(other)._create_family("Other family")
+        scopes = self.env["matjari.family.merchant.scope"]
+        company = self.env.company
+        owner_service = scopes.with_user(owner)
+        with self.assertRaises(AccessError):
+            scopes.with_user(other)._family_merchant_accounts(fid)
+        with self.assertRaises(AccessError):
+            owner_service._family_request_merchant(fid, company.id)
+        product = self.env["product.product"].create({
+            "name": "Native service", "type": "service", "list_price": 10})
+        order = self.env["sale.order"].create({"partner_id": owner.partner_id.id,
+            "company_id": company.id, "order_line": [(0, 0, {
+                "product_id": product.id, "product_uom_qty": 1})]})
+        self.assertFalse(owner_service._family_merchant_accounts(fid)["rows"])
+        order.action_confirm()
+        result = owner_service._family_merchant_accounts(fid)["rows"]
+        self.assertEqual([row["company_id"] for row in result], [company.id])
+        self.assertFalse(result[0]["approved"])
+        self.assertFalse(scopes.with_user(other)._family_merchant_accounts(other_id)["rows"])
+        requested = owner_service._family_request_merchant(fid, company.id)
+        self.assertFalse(requested["approved"])
+        self.assertEqual(requested, owner_service._family_request_merchant(fid, company.id))
+        self.assertFalse(self.env["matjari.family.grant"].with_user(owner)._scopes(fid))
+        scopes.browse(requested["scope_id"]).write({"approved": True})
+        self.assertTrue(owner_service._family_merchant_accounts(fid)["rows"][0]["approved"])
+        self.assertEqual(self.env["matjari.family.grant"].with_user(owner)._scopes(fid)[0]["id"],
+                         requested["scope_id"])
