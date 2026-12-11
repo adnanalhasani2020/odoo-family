@@ -105,3 +105,5 @@ Invitation route abuse controls: 10 attempts per UTC hour and 30 per UTC day acr
 Mobile grant lists include scope/company IDs, cumulative remaining amount and a server-calculated display status. Owner-only policy audit: `/family/v1/commerce/grant/activity` (grant_id, before_id optional). Status is not basket authorization; see `docs/mobile_grants.md`.
 
 POS member refusal and scoped native order history are available via `/family/v1/pos/checkout/decline` and `/history`. Standard linked POS refunds are blocked until a validated cap-credit workflow exists. Translation is deferred; use native Odoo translation mechanisms and stable API codes rather than hard-coded client-language labels.
+
+Cap totals now use native ORM database aggregation for reserved/posted commitments, with mixed-currency rejection; checkout still uses existing locks. POS acceptance requires a 64-character consent digest.

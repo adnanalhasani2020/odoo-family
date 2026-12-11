@@ -4,7 +4,7 @@ from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tools import float_compare
 
-from .limits import period_domain, period_values, period_summary, check_periods
+from .limits import period_domain, period_values, period_summary, check_periods, commitment_total
 
 
 def amount_value(value, currency):
@@ -90,10 +90,9 @@ class FamilyGrant(models.Model):
 
     def _used(self, period=None, now=None):
         self.ensure_one()
-        rows = self.env["matjari.family.spend"].sudo().search([
-            ("grant_id", "=", self.id), ("state", "in", ["reserved", "posted"])]
-            + period_domain(period, now or self.env.cr.now()))
-        return self.currency_id.round(sum(row.amount - row.refunded_amount for row in rows))
+        domain = [("grant_id", "=", self.id), ("state", "in", ["reserved", "posted"])]
+        domain += period_domain(period, now or self.env.cr.now())
+        return commitment_total(self.env["matjari.family.spend"], domain, self.currency_id)
 
     @api.model
     def _set_periodic_limits(self, grant_id, limits):
@@ -261,7 +260,7 @@ class FamilyGrant(models.Model):
         if self.per_purchase_limit and float_compare(amount, self.per_purchase_limit,
                 precision_rounding=self.currency_id.rounding) > 0:
             raise ValidationError(_("Per-purchase limit exceeded."))
-        if self._purchase_limits_summary()["daily_remaining_count"] == 0:
+        if self.daily_purchase_count and self._purchase_limits_summary()["daily_remaining_count"] == 0:
             raise ValidationError(_("Daily purchase count exceeded."))
 
     @api.model

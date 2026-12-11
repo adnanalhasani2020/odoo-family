@@ -1,5 +1,7 @@
 from odoo import http
 from odoo.http import request
+from odoo.exceptions import ValidationError
+from odoo import _
 from odoo.addons.matjari_family.controllers.api import record_id
 
 
@@ -15,6 +17,8 @@ class FamilyPosAPI(http.Controller):
 
     @http.route("/family/v1/pos/checkout/accept", type="jsonrpc", auth="user", methods=["POST"])
     def checkout_accept(self, order_id, code, digest):
+        if not isinstance(digest, str) or len(digest) != 64:
+            raise ValidationError(_("Confirm the current order details."))
         return request.env["pos.order"]._family_pos_consent(record_id(order_id), code, digest)
 
     @http.route("/family/v1/pos/checkout/decline", type="jsonrpc", auth="user", methods=["POST"])

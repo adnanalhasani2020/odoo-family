@@ -44,6 +44,15 @@ class TestCommerce(TransactionCase):
         grant._reserve(buyer, self.env.company, p, 100, "order-3")
         grant._settle("order-3", True)
         self.assertEqual(grant._used(), 100)
+        from ..models.limits import commitment_total
+        spend_model = self.env["matjari.family.spend"]
+        domain = [("grant_id", "=", grant.id), ("state", "in", ["reserved", "posted"])]
+        self.assertEqual(commitment_total(spend_model, domain, grant.currency_id), 100)
+        self.assertEqual(commitment_total(spend_model, [("id", "=", 0)], grant.currency_id), 0)
+        other_currency = self.env["res.currency"].search([("id", "!=", grant.currency_id.id)], limit=1)
+        if other_currency:
+            with self.assertRaises(ValidationError):
+                commitment_total(spend_model, domain, other_currency)
         self.assertEqual(service._list_grants(fid)[0]["status"], "limit_exhausted")
         grant._record_native_credit("order-3", 25, "account.move:1")
         self.assertEqual(grant._used(), 75)
