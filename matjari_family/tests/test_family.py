@@ -28,3 +28,32 @@ class TestFamily(TransactionCase):
         self.assertEqual(self.env["matjari.family.member"].browse(mid).state, "removed")
         with self.assertRaises(ValidationError):
             service.with_user(owner)._invite(fid, "+967700000003")
+
+    def test_verified_identity_survives_number_change(self):
+        from odoo.addons.matjari_phone_identity.identity import account_number
+
+        users = self.env["res.users"]
+        owner = users.create({"name": "Phone owner", "login": "family-phone-owner",
+                              "group_ids": [(6, 0, [self.env.ref("base.group_portal").id])]})
+        member = users.create({"name": "Phone member", "login": "family-phone-member",
+                               "group_ids": [(6, 0, [self.env.ref("base.group_portal").id])]})
+        identity = self.env["matjari.phone.identity"].sudo()
+        identity._bind(owner, "+967700000071", "sms")
+        identity._bind(member, "+967700000072", "sms")
+        family = self.env["matjari.family"]
+        fid = family.with_user(owner)._create_family("Phone changes")
+        mid = family.with_user(owner)._invite(fid, "+967700000072")
+        family.with_user(member)._respond(mid, True)
+        partner = member.partner_id
+        number = account_number(member)
+        identity._bind(member, "+967700000073", "whatsapp")
+        self.assertEqual(member.partner_id, partner)
+        self.assertEqual(account_number(member), number)
+        self.assertEqual(family.with_user(owner)._invite(fid, "+967700000073"), mid)
+        with self.assertRaises(ValidationError):
+            family.with_user(owner)._invite(fid, "+967700000072")
+        self.assertEqual(family.with_user(member)._list_for_actor()["memberships"][0]["id"], mid)
+        with self.assertRaises(AccessError):
+            family.with_user(member).browse(fid).check_access("read")
+        with self.assertRaises(AccessError):
+            self.env["matjari.family.member"].with_user(member).browse(mid).check_access("write")

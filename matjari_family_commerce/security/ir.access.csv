@@ -1,0 +1,13 @@
+id,name,model_id,group_id/id,operation,domain
+scope_admin,scope.admin,matjari.family.merchant.scope,base.group_system,cru,
+grant_admin,grant.admin,matjari.family.grant,base.group_system,r,
+spend_admin,spend.admin,matjari.family.spend,base.group_system,r,
+grant_audit_admin,grant.audit.admin,matjari.family.grant.audit,base.group_system,r,
+budget_admin,budget.admin,matjari.family.budget,base.group_system,r,
+limit_request_admin,limit.request.admin,matjari.family.limit.request,base.group_system,r,
+scope_company_rule,Merchant scope company,matjari.family.merchant.scope,,crud,"[('company_id','in',company_ids)]"
+grant_company_rule,Grant company,matjari.family.grant,,crud,"[('company_id','in',company_ids)]"
+spend_company_rule,Spend company,matjari.family.spend,,crud,"[('company_id','in',company_ids)]"
+audit_company_rule,Grant audit company,matjari.family.grant.audit,,crud,"[('company_id','in',company_ids)]"
+budget_company_rule,Family budget company,matjari.family.budget,,crud,"[('company_id','in',company_ids)]"
+limit_request_company_rule,Limit request company,matjari.family.limit.request,,crud,"[('company_id','in',company_ids)]"

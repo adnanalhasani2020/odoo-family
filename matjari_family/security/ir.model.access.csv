@@ -1,4 +1,0 @@
-id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
-access_family_admin,family.admin,model_matjari_family,base.group_system,1,0,0,0
-access_family_member_admin,family.member.admin,model_matjari_family_member,base.group_system,1,0,0,0
-access_family_audit_admin,family.audit.admin,model_matjari_family_audit,base.group_system,1,0,0,0

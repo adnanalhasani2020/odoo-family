@@ -83,3 +83,5 @@ POS eligibility: `/family/v1/pos/eligibility` (grant_id, config_id, product_ids)
 Experimental POS service checkout: manager prepares a saved native unpaid draft, member previews and explicitly accepts a short-lived challenge, manager finalizes with native customer account payment and invoice under the existing cap transaction. No offline use or goods/returns support. See docs/pos.md.
 
 Runtime gate: `bash checks/run_odoo_tests.sh core` or `full` on a trusted host with the real Odoo and private phone checkouts. See docs/runtime_tests.md. Public CI does not expose private dependency source or logs.
+
+Odoo 20 access definitions use native ir.access.csv (operation/domain); the old ir.model.access/ir.rule files are not loaded. No core or identity model is copied. Cross-repository runtime CI belongs in the private identity repository, with pinned independent public family and Odoo checkouts.
