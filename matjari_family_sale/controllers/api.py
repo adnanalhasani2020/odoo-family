@@ -13,6 +13,11 @@ class FamilySaleAPI(http.Controller):
         return request.env["sale.order"]._family_own_orders(
             record_id(before_id) if before_id is not None else None)
 
+    @http.route("/family/v1/sale/history", type="jsonrpc", auth="user", methods=["POST"])
+    def history(self, family_id, before_id=None):
+        return request.env["sale.order"]._family_order_history(record_id(family_id),
+            record_id(before_id) if before_id is not None else None)
+
     @http.route("/family/v1/sale/merchant_accounts", type="jsonrpc", auth="user", methods=["POST"])
     def merchant_accounts(self, family_id, after_company_id=0):
         return request.env["matjari.family.merchant.scope"]._family_merchant_accounts(

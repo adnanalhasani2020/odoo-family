@@ -271,20 +271,72 @@ class FamilyGrant(models.Model):
         return [{"id": s.id, "merchant": s.company_id.name, "currency": s.company_id.currency_id.name} for s in scopes]
 
     @api.model
-    def _catalog(self, family_id, scope_id, query="", offset=0):
+    def _catalog_scope(self, family_id, scope_id):
         family = self.env["matjari.family"]._owned(family_id)
-        if not isinstance(query, str) or len(query) > 100 or type(offset) is not int or not 0 <= offset <= 100000:
-            raise ValidationError(_("Invalid search."))
-        scope = self.env["matjari.family.merchant.scope"].sudo().search([
+        if family.archived:
+            raise AccessError(_("Archived family."))
+        scope = self.env["matjari.family.merchant.scope"].sudo().with_context({}).search([
             ("id", "=", scope_id), ("sponsor_id", "=", family.owner_id.id), ("approved", "=", True)], limit=1)
         if not scope:
             raise AccessError(_("Merchant not available."))
-        products = self.env["product.product"].sudo().search([
-            ("active", "=", True), ("sale_ok", "=", True),
-            "|", ("company_id", "=", False), ("company_id", "=", scope.company_id.id),
-            ("name", "ilike", query)], limit=51, offset=offset, order="id")
-        return {"products": [{"id": p.id, "name": p.display_name} for p in products[:50]],
+        return scope
+
+    @api.model
+    def _catalog_domain(self, scope):
+        return [("active", "=", True), ("sale_ok", "=", True),
+                ("company_id", "in", [False, scope.company_id.id])]
+
+    @api.model
+    def _catalog(self, family_id, scope_id, query="", offset=0, category_id=None):
+        scope = self._catalog_scope(family_id, scope_id)
+        if not isinstance(query, str) or len(query) > 100 or type(offset) is not int or not 0 <= offset <= 100000:
+            raise ValidationError(_("Invalid search."))
+        if category_id is not None and (type(category_id) is not int or not 0 < category_id <= 2147483647):
+            raise ValidationError(_("Invalid category."))
+        domain = self._catalog_domain(scope)
+        if category_id is not None:
+            domain.append(("categ_id", "child_of", category_id))
+        query = query.strip()
+        if query:
+            domain += ["|", "|", ("name", "ilike", query), ("default_code", "ilike", query),
+                       ("barcode", "=", query)]
+        products = self.env["product.product"].sudo().with_context(
+            allowed_company_ids=[scope.company_id.id], lang=self.env.user.lang or "en_US").with_company(
+            scope.company_id).search(domain, limit=51, offset=offset, order="id")
+        return {"products": [{"id": p.id, "name": p.display_name, "code": p.default_code or None,
+                    "barcode": p.barcode or None, "category_id": p.categ_id.id,
+                    "category": p.categ_id.display_name, "unit_id": p.uom_id.id,
+                    "unit": p.uom_id.display_name} for p in products[:50]],
                 "next_offset": offset + 50 if len(products) > 50 else None}
+
+    @api.model
+    def _catalog_categories(self, family_id, scope_id, parent_id=None, after_id=0):
+        scope = self._catalog_scope(family_id, scope_id)
+        if (parent_id is not None and (type(parent_id) is not int or not 0 < parent_id <= 2147483647)
+                or type(after_id) is not int or not 0 <= after_id <= 2147483647):
+            raise ValidationError(_("Invalid category cursor."))
+        # Native category tree only; never expose unrelated merchant categories.
+        categories = self.env["product.category"].sudo().with_context(lang=self.env.user.lang or "en_US")
+        products = self.env["product.product"].sudo().with_context(
+            allowed_company_ids=[scope.company_id.id]).with_company(scope.company_id)
+        domain = self._catalog_domain(scope)
+        rows = []
+        cursor = after_id
+        while len(rows) < 51:
+            batch = categories.search([("parent_id", "=", parent_id or False), ("id", ">", cursor)],
+                                      order="id", limit=100)
+            if not batch:
+                break
+            for category in batch:
+                if products.search_count(domain + [("categ_id", "child_of", category.id)], limit=1):
+                    rows.append({"id": category.id, "name": category.name,
+                                 "parent_id": category.parent_id.id or None})
+                    if len(rows) == 51:
+                        break
+            cursor = batch[-1].id
+            if len(batch) < 100:
+                break
+        return {"categories": rows[:50], "next_after_id": rows[49]["id"] if len(rows) > 50 else None}
 
     @api.model
     def _configure(self, membership_id, scope_id, starts_at, ends_at, limit, mode, product_ids):
