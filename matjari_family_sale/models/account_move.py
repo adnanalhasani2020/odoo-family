@@ -23,6 +23,7 @@ class AccountMove(models.Model):
         copy=False, ondelete="restrict", index=True, groups="account.group_account_manager")
     family_credit_candidate = fields.Boolean(compute="_compute_family_credit_candidate")
 
+    @api.depends("state", "move_type", "reversed_entry_id")
     def _compute_family_credit_candidate(self):
         for move in self:
             move.family_credit_candidate = bool(move.move_type == "out_refund"
@@ -133,6 +134,8 @@ class AccountMove(models.Model):
         if MOVE_FIELDS.intersection(vals):
             self.check_access("write")
             self._family_guard_edit()
+            if vals.get("state") == "posted" and self.sudo().reversed_entry_id.filtered(CREDIT_FIELD):
+                raise UserError(_("Reversing an applied family credit requires a dedicated correction workflow."))
         return super().write(vals)
 
     def _post(self, soft=True):

@@ -37,6 +37,20 @@ class TestCommerce(TransactionCase):
         grant._reserve(buyer, self.env.company, p, 100, "order-3")
         grant._settle("order-3", True)
         self.assertEqual(grant._used(), 100)
+        grant._record_native_credit("order-3", 25, "account.move:1")
+        self.assertEqual(grant._used(), 75)
+        grant._record_native_credit("order-3", 25, "account.move:1")
+        self.assertEqual(grant._used(), 75)
+        with self.assertRaises(ValidationError):
+            grant._record_native_credit("order-3", 101, "account.move:2")
+        with self.assertRaises(ValidationError):
+            grant._record_native_credit("order-3", 20, "account.move:2")
+        grant._record_native_credit("order-3", 100, "account.move:3")
+        self.assertEqual(grant._used(), 0)
+        spend = self.env["matjari.family.spend"].search([
+            ("grant_id", "=", grant.id), ("reference", "=", "order-3")])
+        self.assertEqual(spend.amount, 100)
+        self.assertEqual(spend.refunded_amount, 100)
         family.with_user(owner)._remove(mid)
         self.assertTrue(grant.revoked)
         with self.assertRaises(AccessError):
