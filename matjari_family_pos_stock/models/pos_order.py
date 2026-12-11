@@ -3,7 +3,6 @@ from collections import defaultdict
 
 from odoo import models, _
 from odoo.exceptions import ValidationError
-from odoo.tools import float_compare
 
 
 class PosOrder(models.Model):
@@ -30,7 +29,7 @@ class PosOrder(models.Model):
         quant = self.env["stock.quant"].sudo().with_company(self.company_id)
         for product, quantity in quantities.items():
             available = quant._get_available_quantity(product, source)
-            if float_compare(available, quantity, precision_rounding=product.uom_id.rounding) < 0:
+            if product.uom_id.compare(available, quantity) < 0:
                 raise ValidationError(_("Insufficient available stock for family purchase."))
 
     def _family_pos_validate_delivery(self):
@@ -56,8 +55,7 @@ class PosOrder(models.Model):
                     or move.quantity <= 0):
                 raise ValidationError(_("Native delivery does not match the family purchase."))
             delivered[product] += move.quantity
-        if set(expected) != set(delivered) or any(float_compare(qty, delivered[product],
-                precision_rounding=product.uom_id.rounding) for product, qty in expected.items()):
+        if set(expected) != set(delivered) or any(product.uom_id.compare(qty, delivered[product]) for product, qty in expected.items()):
             raise ValidationError(_("Delivered quantities do not match the approved family order."))
 
     def write(self, vals):
