@@ -23,6 +23,7 @@ class TestFamilyStockEvidence(TransactionCase):
         product = self.env["product.product"].create({
             "name": "Family goods", "type": "consu", "list_price": 10,
             "taxes_id": [(5, 0, 0)]})
+        self.assertFalse(product.tracking)  # Odoo 20 uses False for untracked goods.
         now = fields.Datetime.now()
         gid = self.env["matjari.family.grant"].with_user(owner)._configure(
             mid, scope.id, str(now - timedelta(hours=1)), str(now + timedelta(days=1)),
