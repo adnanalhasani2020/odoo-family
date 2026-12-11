@@ -365,3 +365,41 @@ class TestCommerce(TransactionCase):
         previous = grant.alert_expired_end
         grant._check_family_alerts(now + timedelta(days=3))
         self.assertEqual(grant.alert_expired_end, previous)
+
+    def test_scoped_catalog_categories_and_barcode(self):
+        users = self.env["res.users"]
+        owner = users.create({"name": "Catalog owner", "login": "family-catalog-owner"})
+        other = users.create({"name": "Catalog other", "login": "family-catalog-other"})
+        identity = self.env["matjari.phone.identity"].sudo()
+        identity._bind(owner, "+967700000191", "sms")
+        identity._bind(other, "+967700000192", "sms")
+        families = self.env["matjari.family"]
+        fid = families.with_user(owner)._create_family("Catalog")
+        other_family = families.with_user(other)._create_family("Other")
+        scope = self.env["matjari.family.merchant.scope"].create({
+            "company_id": self.env.company.id, "sponsor_id": owner.id, "approved": True})
+        categories = self.env["product.category"]
+        parent = categories.create({"name": "Family catalog root"})
+        child = categories.create({"name": "Family catalog child", "parent_id": parent.id})
+        empty = categories.create({"name": "Family empty category", "parent_id": parent.id})
+        product = self.env["product.product"].create({"name": "Family catalog item",
+            "default_code": "FAMILY-CAT-001", "barcode": "999900001919",
+            "categ_id": child.id})
+        service = self.env["matjari.family.grant"].with_user(owner)
+        roots = service._catalog_categories(fid, scope.id)["categories"]
+        self.assertIn(parent.id, [r["id"] for r in roots])
+        children = service._catalog_categories(fid, scope.id, parent.id)["categories"]
+        self.assertEqual([r["id"] for r in children], [child.id])
+        result = service._catalog(fid, scope.id, "999900001919", category_id=parent.id)["products"]
+        self.assertEqual([r["id"] for r in result], [product.id])
+        self.assertEqual(result[0]["unit_id"], product.uom_id.id)
+        self.assertEqual(result[0]["category_id"], child.id)
+        self.assertFalse(service._catalog(fid, scope.id, category_id=empty.id)["products"])
+        self.assertEqual(service._catalog(fid, scope.id, "FAMILY-CAT-001")["products"][0]["id"], product.id)
+        with self.assertRaises(AccessError):
+            service.with_user(other)._catalog_categories(other_family, scope.id)
+        with self.assertRaises(AccessError):
+            service.with_user(other)._catalog(fid, scope.id)
+        families.with_user(owner)._archive_family(fid)
+        with self.assertRaises(AccessError):
+            service._catalog(fid, scope.id)

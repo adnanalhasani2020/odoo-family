@@ -136,6 +136,27 @@ class SaleOrder(models.Model):
         return {"orders": [o._family_summary() for o in orders[:50]],
                 "next_before_id": orders[49].id if len(orders) > 50 else None}
 
+    @api.model
+    def _family_order_history(self, family_id, before_id=None):
+        actor = self.env["matjari.family"]._actor()
+        family = self.env["matjari.family"].sudo().browse(family_id).exists()
+        if not family:
+            raise AccessError(_("Family not available."))
+        domain = [("family_grant_id.member_id.family_id", "=", family.id)]
+        if family.owner_id != actor:
+            membership = self.env["matjari.family.member"].sudo().search([
+                ("family_id", "=", family.id), ("user_id", "=", actor.id)], limit=1)
+            if not membership:
+                raise AccessError(_("Family not available."))
+            domain.append(("family_buyer_id", "=", actor.id))
+        if before_id is not None:
+            domain.append(("id", "<", before_id))
+        orders = self.sudo().with_context({}).search(domain, limit=51, order="id desc")
+        return {"orders": [dict(o._family_summary(), merchant=o.company_id.name,
+                    membership_id=o.family_grant_id.member_id.id, buyer=o.family_buyer_id.name,
+                    created_at=str(o.create_date), grant_id=o.family_grant_id.id)
+                for o in orders[:50]], "next_before_id": orders[49].id if len(orders) > 50 else None}
+
     def _family_lock(self):
         for order in self.sorted("id"):
             order.flush_recordset(["family_revision"])
