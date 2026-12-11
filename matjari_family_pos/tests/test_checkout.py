@@ -200,3 +200,71 @@ class TestFamilyPosCheckout(CommonPosTest):
             order.action_family_pos_partial_refund("partial-refund-0003", items)
         states = {r["id"]: r["state"] for r in member._family_pos_history()["rows"]}
         self.assertEqual(states[order.id], "refunded")
+
+    def test_session_close_and_refund_in_next_session(self):
+        owner, buyer, grant, order = self._fixture()
+        info = order.action_family_pos_prepare(grant.id)
+        member = self.env["pos.order"].with_user(buyer)
+        preview = member._family_pos_consent(order.id, info["code"])
+        member._family_pos_consent(order.id, info["code"], preview["digest"])
+        order.action_family_pos_finalize()
+        invoice = order.account_move
+        total = order.amount_total
+        session = order.session_id
+        config = order.config_id
+        self.assertTrue(session.close_session_from_ui()["status"])
+        self.assertEqual(session.state, "closed")
+        self.assertEqual(order.state, "done")
+        self.assertEqual(invoice.state, "posted")
+        self.assertEqual(grant._used(), total)
+        config.open_ui()
+        next_session = config.current_session_id
+        self.assertNotEqual(next_session, session)
+        next_session.set_opening_control(0, "")
+        result = order.action_family_pos_full_refund()
+        refund = self.env["pos.order"].browse(result["id"])
+        self.assertEqual(refund.session_id, next_session)
+        self.assertEqual(refund.account_move.reversed_entry_id, invoice)
+        self.assertEqual(grant._used(), 0)
+        self.assertTrue(next_session.close_session_from_ui()["status"])
+        self.assertEqual(next_session.state, "closed")
+        self.assertEqual(refund.state, "done")
+        self.assertEqual(refund.account_move.state, "posted")
+        self.assertEqual(order.action_family_pos_full_refund(), result)
+
+    def test_competing_approved_orders_cannot_exceed_cap(self):
+        owner, buyer, grant, first = self._fixture()
+        second, _ = self.create_backend_pos_order({
+            "pos_config": first.config_id,
+            "order_data": {"partner_id": owner.partner_id.id},
+            "line_data": [{"product_id": first.lines.product_id.id, "qty": 4}]})
+        member = self.env["pos.order"].with_user(buyer)
+        for order in first | second:
+            info = order.action_family_pos_prepare(grant.id)
+            preview = member._family_pos_consent(order.id, info["code"])
+            member._family_pos_consent(order.id, info["code"], preview["digest"])
+        self.assertEqual(grant._used(), 0)
+        first.action_family_pos_finalize()
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            second.action_family_pos_finalize()
+        self.assertEqual(second.state, "draft")
+        self.assertFalse(second.payment_ids)
+        self.assertFalse(second.account_move)
+        self.assertEqual(grant._used(), first.amount_total)
+        first.action_family_pos_full_refund()
+        second.action_family_pos_finalize()
+        self.assertEqual(grant._used(), second.amount_total)
+        self.assertEqual(second.account_move.state, "posted")
+
+    def test_pending_checkout_blocks_session_close_until_cancelled(self):
+        owner, buyer, grant, order = self._fixture()
+        order.action_family_pos_prepare(grant.id)
+        session = order.session_id
+        result = session.close_session_from_ui()
+        self.assertFalse(result["status"])
+        self.assertEqual(result["type"], "draft_orders")
+        self.assertEqual(session.state, "opened")
+        order.action_family_pos_abort()
+        self.assertEqual(grant._used(), 0)
+        self.assertTrue(session.close_session_from_ui()["status"])
+        self.assertEqual(session.state, "closed")

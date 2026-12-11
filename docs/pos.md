@@ -116,3 +116,11 @@ refunds are not cash payments and do not rearm single-purchase grants.
 Rounding discrepancies and changed taxes may require manual review. Runtime
 tests for partial, duplicate, changed-key and over-quantity behavior are
 required before merge; goods and offline checkout remain unsupported.
+
+## Native session lifecycle regression
+
+Tests cover closing an invoiced family purchase session, refunding it in a new
+session, closing the refund session, blocking closure while a family draft is
+pending, and competing accepted drafts that together exceed the cap. The latter
+is a sequential contention regression (not a separate-transaction concurrency
+proof). No additional financial or session ledger is introduced.
