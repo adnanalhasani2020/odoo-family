@@ -71,3 +71,17 @@ Standard refunds explicitly referencing a linked POS order/line are blocked
 until the dedicated native refund and cap-credit workflow exists. Ordinary POS
 orders remain eligible for ordinary refunds. This restriction does not implement
 accounting reversals or prohibit unrelated manual accounting documents.
+
+## Accounting protection and challenge renewal
+
+A committed family POS invoice is protected from cancellation, reset to draft,
+linked reversals and financial line edits. The usual receivable settlement
+and reconciliation fields are not deliberately frozen. This guard does not
+implement POS refunds, nor does it guarantee that unrelated manual accounting
+entries are prevented. Test session closure, reconciliation and normal invoices
+on a real server before production use.
+
+A POS manager may call action_family_pos_refresh_challenge on an unchanged
+pending unpaid order. The old challenge is invalidated and a new ten-minute
+challenge (bounded by the grant expiration) is returned. Accepted, declined,
+cancelled and committed orders cannot be renewed. No funds are reserved.

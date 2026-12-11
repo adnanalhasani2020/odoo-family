@@ -106,3 +106,34 @@ class TestFamilyPosCheckout(CommonPosTest):
         with self.assertRaises(UserError):
             self.env["pos.order.line"]._family_guard_refund_sources(order.lines)
         self.assertEqual(grant._used(), order.amount_total)
+
+    def test_invoice_correction_guard(self):
+        owner, buyer, grant, order = self._fixture()
+        info = order.action_family_pos_prepare(grant.id)
+        member = self.env["pos.order"].with_user(buyer)
+        preview = member._family_pos_consent(order.id, info["code"])
+        member._family_pos_consent(order.id, info["code"], preview["digest"])
+        order.action_family_pos_finalize()
+        invoice = order.account_move
+        with self.assertRaises(UserError):
+            invoice.button_draft()
+        with self.assertRaises(UserError):
+            invoice._reverse_moves()
+        with self.assertRaises(UserError):
+            invoice.invoice_line_ids.filtered(lambda l: l.display_type == "product").write({"price_unit": 1})
+        self.assertEqual(invoice.state, "posted")
+        self.assertEqual(grant._used(), order.amount_total)
+
+    def test_rotate_pending_challenge(self):
+        owner, buyer, grant, order = self._fixture()
+        info = order.action_family_pos_prepare(grant.id)
+        refreshed = order.action_family_pos_refresh_challenge()
+        self.assertNotEqual(info["code"], refreshed["code"])
+        member = self.env["pos.order"].with_user(buyer)
+        with self.assertRaises(AccessError):
+            member._family_pos_consent(order.id, info["code"])
+        preview = member._family_pos_consent(order.id, refreshed["code"])
+        member._family_pos_consent(order.id, refreshed["code"], preview["digest"])
+        with self.assertRaises(ValidationError):
+            order.action_family_pos_refresh_challenge()
+        self.assertEqual(grant._used(), 0)

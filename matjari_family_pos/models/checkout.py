@@ -138,6 +138,29 @@ class PosOrder(models.Model):
             "family_pos_expires": min(fields.Datetime.now() + timedelta(minutes=10), grant.ends_at)})
         return dict(summary, code=secret, expires_at=str(order.family_pos_expires))
 
+    def action_family_pos_refresh_challenge(self):
+        """Rotate a lost or expired challenge on an unchanged unpaid draft."""
+        self.ensure_one()
+        self._family_pos_manager()
+        order = self.sudo().with_context({})
+        order._family_pos_lock()
+        if (order.family_pos_status != "pending" or order.payment_ids
+                or not order.family_pos_grant_id):
+            raise ValidationError(_("Only a pending unpaid checkout can renew its challenge."))
+        grant = order.family_pos_grant_id
+        grant.member_id.family_id._lock()
+        grant.scope_id._lock()
+        order._family_pos_check(grant)
+        order.with_context(_family_pos_token=_TOKEN)._compute_prices()
+        summary, digest = order._family_pos_snapshot()
+        if digest != order.family_pos_digest:
+            raise ValidationError(_("Order changed. Request a new checkout."))
+        secret = secrets.token_urlsafe(32)
+        super(PosOrder, order).write({
+            "family_pos_secret": hashlib.sha256(secret.encode()).hexdigest(),
+            "family_pos_expires": min(fields.Datetime.now() + timedelta(minutes=10), grant.ends_at)})
+        return dict(summary, code=secret, expires_at=str(order.family_pos_expires))
+
     @api.model
     def _family_pos_member_order(self, order_id, code):
         actor = self.env["matjari.family"]._actor()
