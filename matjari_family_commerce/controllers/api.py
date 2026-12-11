@@ -104,3 +104,8 @@ class FamilyCommerceAPI(http.Controller):
     def single_purchase(self, grant_id, enabled, rearm=False):
         return request.env["matjari.family.grant"]._set_single_purchase(
             record_id(grant_id), enabled, rearm)
+
+    @http.route("/family/v1/commerce/grant/activity", type="jsonrpc", auth="user", methods=["POST"])
+    def grant_activity(self, grant_id, before_id=None):
+        return request.env["matjari.family.grant"]._policy_history(record_id(grant_id),
+            record_id(before_id) if before_id is not None else None)

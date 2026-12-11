@@ -27,6 +27,13 @@ class TestCommerce(TransactionCase):
         gid = service._configure(mid, scope.id, str(now - timedelta(hours=1)),
             str(now + timedelta(days=1)), 100, "allow", p.ids)
         grant = self.env["matjari.family.grant"].browse(gid)
+        summary = service._list_grants(fid)[0]
+        self.assertEqual(summary["status"], "active")
+        self.assertEqual(summary["remaining"], 100)
+        self.assertFalse(summary["checkout_authorized"])
+        self.assertEqual(service._policy_history(gid)["rows"][0]["event"], "create")
+        with self.assertRaises(AccessError):
+            service.with_user(buyer)._policy_history(gid)
         with self.assertRaises(AccessError):
             grant._reserve(buyer, self.env.company, blocked, 10, "blocked")
         first = grant._reserve(buyer, self.env.company, p, 60, "order-1")
@@ -37,6 +44,7 @@ class TestCommerce(TransactionCase):
         grant._reserve(buyer, self.env.company, p, 100, "order-3")
         grant._settle("order-3", True)
         self.assertEqual(grant._used(), 100)
+        self.assertEqual(service._list_grants(fid)[0]["status"], "limit_exhausted")
         grant._record_native_credit("order-3", 25, "account.move:1")
         self.assertEqual(grant._used(), 75)
         grant._record_native_credit("order-3", 25, "account.move:1")
@@ -62,6 +70,8 @@ class TestCommerce(TransactionCase):
         self.assertFalse(reports.with_user(owner)._family_report(fid, today, today, product_id=blocked.id)["rows"])
         family.with_user(owner)._remove(mid)
         self.assertTrue(grant.revoked)
+        self.assertEqual(service._list_grants(fid)[0]["status"], "revoked")
+        self.assertEqual(service._policy_history(gid)["rows"][0]["event"], "member_removed")
         with self.assertRaises(AccessError):
             grant._reserve(buyer, self.env.company, p, 1, "order-4")
 

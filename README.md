@@ -101,3 +101,5 @@ One-time purchase policy: `/family/v1/commerce/grant/single_purchase` accepts gr
 Family activity: `/family/v1/activity` (family_id, before_id optional) returns paginated membership lifecycle audit events; owner sees all, members see their own only, including removed members' historical events.
 
 Invitation route abuse controls: 10 attempts per UTC hour and 30 per UTC day across owned families. Expected failures return `id: null` and an `error` code; see `docs/invitation_guard.md`. Individual periodic and shared spending-cap alerts are also available; shared alerts go only to the owner.
+
+Mobile grant lists include scope/company IDs, cumulative remaining amount and a server-calculated display status. Owner-only policy audit: `/family/v1/commerce/grant/activity` (grant_id, before_id optional). Status is not basket authorization; see `docs/mobile_grants.md`.
