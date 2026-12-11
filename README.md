@@ -12,7 +12,7 @@ branch of its independent repository before installing matjari_family.
 
 - matjari_family_sale: native buyer quotation and merchant confirmation; see docs/sale.md.
 - matjari_family_stock: optional native delivery/return evidence adapter; see docs/stock.md.
-- matjari_family_pos: optional POS relationship discovery and authenticated online eligibility preview (no delegated checkout yet); see docs/pos.md.
+- matjari_family_pos: optional POS relationship discovery and authenticated online eligibility preview and restricted online service checkout; see docs/pos.md.
 
 Install by adding this repository and the phone identity repository to addons_path,
 updating the Apps list, and installing the desired module. Use a fresh test database.
@@ -53,7 +53,7 @@ Product IDs must be active/saleable and either shared or in the merchant company
 See docs/checkout.md. No direct client endpoint accepts a spend amount.
 The checkout adapter must calculate totals/products from real merchant documents,
 verify the authenticated buyer and merchant, reserve in the same transaction,
-and bind the reservation to the actual native order. The optional Sale adapter implements an initial native quote/confirm flow; other channels remain unprotected.
+and bind the reservation to the actual native order. The optional Sale adapter implements an initial native quote/confirm flow; other channels require their own integration.
 
 ## Version policy
 main is the initial 20.0 development line. Port in separate branches after actual
@@ -79,3 +79,5 @@ Credit notes: the sale adapter supports explicitly applying eligible native post
 Native merchant discovery: /family/v1/sale/merchant_accounts (family_id, after_company_id optional) and /family/v1/sale/merchant_accounts/request (family_id, company_id). Returns existing approvals and evidenced candidates, not credit balances. The existing merchant scope is reused, with approval initially false. See docs/merchant_accounts.md.
 
 POS eligibility: `/family/v1/pos/eligibility` (grant_id, config_id, product_ids). This is a read-only preview, explicitly not a payment authorization, reservation, or offline permission. See docs/pos.md.
+
+Experimental POS service checkout: manager prepares a saved native unpaid draft, member previews and explicitly accepts a short-lived challenge, manager finalizes with native customer account payment and invoice under the existing cap transaction. No offline use or goods/returns support. See docs/pos.md.

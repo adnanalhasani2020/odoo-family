@@ -1,0 +1,296 @@
+"""Restricted online checkout of native POS service orders."""
+import hashlib
+import json
+import math
+import secrets
+from datetime import timedelta
+
+from odoo import api, fields, models, _, SUPERUSER_ID
+from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tools import float_compare
+
+_TOKEN = object()
+LINK_FIELDS = {"family_pos_grant_id", "family_pos_buyer_id", "family_pos_secret",
+               "family_pos_digest", "family_pos_expires", "family_pos_status", "family_pos_revision"}
+ORDER_FIELDS = {"state", "partner_id", "company_id", "session_id", "config_id", "currency_id",
+                "pricelist_id", "fiscal_position_id", "lines", "payment_ids", "amount_total",
+                "amount_tax", "amount_paid", "amount_return", "amount_difference", "date_order",
+                "uuid", "is_refund", "to_invoice", "tip_amount", "is_tipped", "account_move"}
+LINE_FIELDS = {"order_id", "product_id", "qty", "price_unit", "discount", "tax_ids",
+               "price_subtotal", "price_subtotal_incl", "refunded_orderline_id"}
+
+
+class PosOrder(models.Model):
+    _inherit = "pos.order"
+
+    family_pos_grant_id = fields.Many2one("matjari.family.grant", readonly=True, copy=False, ondelete="restrict",
+                                         groups="point_of_sale.group_pos_manager")
+    family_pos_buyer_id = fields.Many2one("res.users", readonly=True, copy=False, ondelete="restrict",
+                                         groups="point_of_sale.group_pos_manager")
+    family_pos_secret = fields.Char(readonly=True, copy=False, index=True, groups="point_of_sale.group_pos_manager")
+    family_pos_digest = fields.Char(readonly=True, copy=False, groups="point_of_sale.group_pos_manager")
+    family_pos_expires = fields.Datetime(readonly=True, copy=False, groups="point_of_sale.group_pos_manager")
+    family_pos_status = fields.Selection([("pending", "Awaiting member"), ("accepted", "Accepted"),
+        ("committed", "Committed"), ("cancelled", "Cancelled")], readonly=True, copy=False,
+        groups="point_of_sale.group_pos_manager")
+    family_pos_revision = fields.Integer(default=0, readonly=True, copy=False)
+
+    def _family_pos_lock(self):
+        for order in self.sudo().sorted("id"):
+            order.flush_recordset(["family_pos_revision"])
+            order.env.cr.execute(
+                "UPDATE pos_order SET family_pos_revision = COALESCE(family_pos_revision, 0) + 1 WHERE id = %s",
+                [order.id])
+            order.invalidate_recordset()
+            order.lines.invalidate_recordset()
+            order.payment_ids.invalidate_recordset()
+
+    def _family_pos_manager(self):
+        self.ensure_one()
+        self.check_access("write")
+        if self.env.uid != SUPERUSER_ID and (not self.env.user.has_group("point_of_sale.group_pos_manager")
+                or self.company_id not in self.env.user.company_ids):
+            raise AccessError(_("Authorized POS manager required."))
+
+    def _family_pos_reference(self):
+        self.ensure_one()
+        return "pos.order:%s" % self.id
+
+    def _family_pos_check(self, grant):
+        self.ensure_one()
+        order = self.sudo()
+        if (order.state != "draft" or order.session_id.state != "opened"
+                or order.config_id.current_session_id != order.session_id
+                or order.company_id != grant.company_id
+                or order.config_id.company_id != grant.company_id
+                or order.currency_id != grant.currency_id
+                or order.partner_id != grant.member_id.family_id.owner_id.partner_id
+                or order.config_id.cash_rounding or order.is_refund or order.account_move
+                or not order.config_id.journal_id):
+            raise ValidationError(_("Unsupported family POS order or session."))
+        if not order.lines or len(order.lines) > 100:
+            raise ValidationError(_("Invalid POS order lines."))
+        for line in order.lines:
+            if (line.product_id.type != "service" or not line.product_id.available_in_pos
+                    or line.refunded_orderline_id or not math.isfinite(line.qty) or not 0 < line.qty <= 1000000
+                    or not math.isfinite(line.price_unit) or line.price_unit < 0
+                    or not math.isfinite(line.discount) or not 0 <= line.discount <= 100):
+                raise ValidationError(_("Only regular positive service lines are supported."))
+        if order.is_tipped or order.tip_amount:
+            raise ValidationError(_("Tips are not supported."))
+        grant._check_purchase_policy(grant.member_id.user_id, order.company_id, order.lines.product_id)
+        if order.config_id.iface_available_categ_ids:
+            categories = self.env["pos.category"].sudo().search([
+                ("id", "child_of", order.config_id.iface_available_categ_ids.ids)])
+            if any(not (p.pos_categ_ids & categories) for p in order.lines.product_id):
+                raise ValidationError(_("Product category unavailable in this point of sale."))
+        methods = order.config_id.payment_method_ids.filtered(lambda p: p.type == "pay_later")
+        if len(methods) != 1 or methods.company_id != order.company_id:
+            raise ValidationError(_("Configure exactly one native customer-account payment method."))
+        return methods
+
+    def _family_pos_snapshot(self):
+        self.ensure_one()
+        order = self.sudo()
+        # Native order tax engine computes totals from merchant-authored draft
+        # price/tax lines. Never take a total or payment from the member API.
+        summary = {"id": order.id, "merchant": order.company_id.name,
+                   "currency": order.currency_id.name, "amount": order.amount_total,
+                   "lines": [{"id": line.id, "product_id": line.product_id.id,
+                     "name": line.product_id.display_name, "quantity": line.qty,
+                     "price": line.price_unit, "discount": line.discount,
+                     "tax_ids": sorted(line.tax_ids.ids)} for line in order.lines.sorted("id")]}
+        # Localized display names are not part of the consent digest.
+        identity = {"order": order.id, "company": order.company_id.id,
+                    "currency": order.currency_id.id, "customer": order.partner_id.id,
+                    "session": order.session_id.id, "config": order.config_id.id,
+                    "pricelist": order.pricelist_id.id, "fiscal": order.fiscal_position_id.id,
+                    "total": order.amount_total,
+                    "lines": [{k: v for k, v in line.items() if k != "name"} for line in summary["lines"]]}
+        digest = hashlib.sha256(json.dumps(identity, sort_keys=True, allow_nan=False).encode()).hexdigest()
+        return summary, digest
+
+    def action_family_pos_prepare(self, grant_id):
+        """Manager-only RPC: bind an existing saved draft to an intended member."""
+        self.ensure_one()
+        self._family_pos_manager()
+        if type(grant_id) is not int or grant_id <= 0:
+            raise ValidationError(_("Invalid permission."))
+        order = self.sudo().with_context({})
+        order._family_pos_lock()
+        if order.family_pos_status or order.payment_ids:
+            raise ValidationError(_("Use a new unpaid POS draft."))
+        grant = self.env["matjari.family.grant"].sudo().with_context({}).browse(grant_id).exists()
+        if not grant:
+            raise ValidationError(_("Permission unavailable."))
+        grant.member_id.family_id._lock()
+        grant.scope_id._lock()
+        order._family_pos_check(grant)
+        order._compute_prices()
+        if not math.isfinite(order.amount_total) or order.amount_total <= 0:
+            raise ValidationError(_("Positive purchase total required."))
+        summary, digest = order._family_pos_snapshot()
+        secret = secrets.token_urlsafe(32)
+        super(PosOrder, order).write({
+            "family_pos_grant_id": grant.id, "family_pos_buyer_id": grant.member_id.user_id.id,
+            "family_pos_secret": hashlib.sha256(secret.encode()).hexdigest(),
+            "family_pos_digest": digest, "family_pos_status": "pending",
+            "family_pos_expires": min(fields.Datetime.now() + timedelta(minutes=10), grant.ends_at)})
+        return dict(summary, code=secret, expires_at=str(order.family_pos_expires))
+
+    @api.model
+    def _family_pos_member_order(self, order_id, code):
+        actor = self.env["matjari.family"]._actor()
+        if not isinstance(code, str) or not 32 <= len(code) <= 80:
+            raise AccessError(_("Checkout unavailable."))
+        order = self.sudo().with_context({}).search([
+            ("id", "=", order_id), ("family_pos_buyer_id", "=", actor.id)], limit=1)
+        if not order:
+            raise AccessError(_("Checkout unavailable."))
+        order._family_pos_lock()
+        if (not order.family_pos_secret or not secrets.compare_digest(order.family_pos_secret,
+                hashlib.sha256(code.encode()).hexdigest())
+                or order.family_pos_status not in ("pending", "accepted")
+                or order.family_pos_expires <= fields.Datetime.now()):
+            raise AccessError(_("Checkout unavailable or expired."))
+        return order
+
+    @api.model
+    def _family_pos_consent(self, order_id, code, digest=None):
+        order = self._family_pos_member_order(order_id, code)
+        grant = order.family_pos_grant_id
+        grant.member_id.family_id._lock()
+        grant.scope_id._lock()
+        order._family_pos_check(grant)
+        if order.payment_ids:
+            raise ValidationError(_("Unexpected payment on pending family order."))
+        order.with_context(_family_pos_token=_TOKEN)._compute_prices()
+        summary, current = order._family_pos_snapshot()
+        if current != order.family_pos_digest:
+            raise ValidationError(_("Order changed. Request a new checkout."))
+        if digest is not None:
+            if not isinstance(digest, str) or not secrets.compare_digest(digest, current):
+                raise ValidationError(_("Confirm the current order details."))
+            super(PosOrder, order).write({"family_pos_status": "accepted"})
+        return dict(summary, digest=current, state=order.family_pos_status,
+                    expires_at=str(order.family_pos_expires), reserved=False)
+
+    def action_family_pos_finalize(self):
+        self.ensure_one()
+        self._family_pos_manager()
+        order = self.with_context({}).sudo()
+        order._family_pos_lock()
+        if order.family_pos_status == "committed":
+            return {"id": order.id, "state": order.state}
+        if (order.family_pos_status != "accepted" or not order.family_pos_expires
+                or order.family_pos_expires <= fields.Datetime.now() or order.payment_ids):
+            raise ValidationError(_("Fresh member consent and unpaid order required."))
+        grant = order.family_pos_grant_id
+        grant.member_id.family_id._lock()
+        grant.scope_id._lock()
+        method = order._family_pos_check(grant)
+        working = order.with_context(_family_pos_token=_TOKEN, allowed_company_ids=[order.company_id.id],
+                                     generate_pdf=False).with_company(order.company_id)
+        working._compute_prices()
+        summary, digest = working._family_pos_snapshot()
+        if digest != order.family_pos_digest:
+            raise ValidationError(_("Order changed after consent."))
+        amount = summary["amount"]
+        spend = grant._reserve(order.family_pos_buyer_id, order.company_id,
+                               order.lines.product_id, amount, order._family_pos_reference())
+        # Native customer-account payment and invoice, not a cash payment.
+        working.write({"to_invoice": True})
+        working.add_payment({"pos_order_id": order.id, "payment_method_id": method.id,
+                             "amount": amount})
+        working._process_saved_order(False)
+        if (working.state not in ("paid", "done") or not working.account_move
+                or working.account_move.state != "posted"
+                or float_compare(working.amount_total, spend.amount, precision_rounding=order.currency_id.rounding)
+                or float_compare(working.account_move.amount_total, spend.amount, precision_rounding=order.currency_id.rounding)):
+            raise ValidationError(_("Native POS finalization did not preserve the approved purchase."))
+        grant._settle(order._family_pos_reference(), True)
+        super(PosOrder, order).write({"family_pos_status": "committed", "family_pos_secret": False})
+        return {"id": order.id, "state": working.state}
+
+    def action_family_pos_abort(self):
+        self.ensure_one()
+        self._family_pos_manager()
+        order = self.sudo()
+        order._family_pos_lock()
+        if order.family_pos_status not in ("pending", "accepted") or order.state != "draft" or order.payment_ids:
+            raise ValidationError(_("Only unpaid pending family drafts can be cancelled."))
+        order.with_context(_family_pos_token=_TOKEN).action_pos_order_cancel()
+        if order.state != "cancel":
+            raise ValidationError(_("Native cancellation did not complete."))
+        super(PosOrder, order).write({"family_pos_status": "cancelled", "family_pos_secret": False})
+        return True
+
+    def _family_pos_guard(self):
+        if self.env.context.get("_family_pos_token") is _TOKEN:
+            return
+        self._family_pos_lock()
+        if self.sudo().filtered("family_pos_status"):
+            raise UserError(_("Use the online family POS workflow; linked orders are protected."))
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        if any(LINK_FIELDS & set(v) for v in vals_list) or any("default_" + k in self.env.context for k in LINK_FIELDS):
+            raise AccessError(_("Family POS identity is server controlled."))
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if LINK_FIELDS & set(vals):
+            raise AccessError(_("Family POS identity cannot be edited."))
+        if ORDER_FIELDS & set(vals) and self.env.context.get("_family_pos_token") is not _TOKEN:
+            self.check_access("write")
+            self._family_pos_lock()
+            linked = self.sudo().filtered("family_pos_status")
+            # Native session posting may move a committed paid order to done.
+            if linked and not (set(vals) == {"state"} and vals["state"] == "done"
+                               and all(o.family_pos_status == "committed" and o.state == "paid" for o in linked)):
+                raise UserError(_("Use the online family POS workflow; linked orders are protected."))
+        return super().write(vals)
+
+    @api.ondelete(at_uninstall=False)
+    def _unlink_except_family_pos(self):
+        self._family_pos_guard()
+
+
+class PosOrderLine(models.Model):
+    _inherit = "pos.order.line"
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        orders = self.env["pos.order"].browse([v["order_id"] for v in vals_list if v.get("order_id")])
+        orders._family_pos_guard()
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if LINE_FIELDS & set(vals):
+            self.check_access("write")
+            orders = self.order_id | self.env["pos.order"].browse(vals.get("order_id") or [])
+            orders._family_pos_guard()
+        return super().write(vals)
+
+    @api.ondelete(at_uninstall=False)
+    def _unlink_except_family_pos(self):
+        self.order_id._family_pos_guard()
+
+
+class PosPayment(models.Model):
+    _inherit = "pos.payment"
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        self.env["pos.order"].browse([v["pos_order_id"] for v in vals_list if v.get("pos_order_id")])._family_pos_guard()
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if {"pos_order_id", "amount", "amount_currency", "foreign_currency_id", "payment_method_id"} & set(vals):
+            self.check_access("write")
+            (self.pos_order_id | self.env["pos.order"].browse(vals.get("pos_order_id") or []))._family_pos_guard()
+        return super().write(vals)
+
+    @api.ondelete(at_uninstall=False)
+    def _unlink_except_family_pos(self):
+        self.pos_order_id._family_pos_guard()

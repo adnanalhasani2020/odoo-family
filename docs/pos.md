@@ -25,3 +25,32 @@ methods. Ordinary native POS sales are not modified by this stage.
 
 Installation, access, native POS fixture, concurrent checkouts and actual
 offline/sync tests are still required.
+
+## Experimental native service checkout
+
+The separate eligibility endpoint remains informational. An authorized POS
+manager uses action_family_pos_prepare(grant_id) on an existing native unpaid
+draft with the sponsor as customer. The method returns a one-time opaque
+challenge and expires in 10 minutes or at grant expiry. Send the order ID
+and challenge privately to the intended member. Only that verified member
+can preview and accept via /family/v1/pos/checkout/preview and /accept.
+Accept requires the digest from preview, and does not reserve funds.
+Manager calls action_family_pos_finalize on the same draft. The server
+revalidates the session, member, merchant, products, native recomputed
+total and digest; reserves via existing family spend; creates a native
+customer-account (pay_later) payment; calls native _process_saved_order;
+requires a posted invoice matching the approved amount; settles the spend.
+The transaction must roll back if any stage fails. Retry of a committed order
+does not create another payment. Manager can cancel pending drafts with
+action_family_pos_abort. There is no POS UI integration yet; use authenticated
+RPC only in a disposable test database.
+
+Restricted to positive regular service lines, a single native pay_later
+method, no cash rounding/tips/mixed payment/goods. Merchant manager authors
+prices/taxes using native draft; member cannot send them. No goods, POS refund
+cap release, offline approvals, or native invoice correction workflow yet.
+The order/line/payment guards require compatibility and contention tests,
+especially POS sync, session closure, invoice generation and other addons.
+Native ordinary POS sales are not converted into family orders.
+The earlier preview-only description refers to the eligibility endpoint;
+this experimental checkout path is not production validated.

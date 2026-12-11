@@ -8,3 +8,11 @@ class FamilyPosAPI(http.Controller):
     def eligibility(self, grant_id, config_id, product_ids):
         return request.env["matjari.family.grant"]._family_pos_eligibility(
             record_id(grant_id), record_id(config_id), product_ids)
+
+    @http.route("/family/v1/pos/checkout/preview", type="jsonrpc", auth="user", methods=["POST"])
+    def checkout_preview(self, order_id, code):
+        return request.env["pos.order"]._family_pos_consent(record_id(order_id), code)
+
+    @http.route("/family/v1/pos/checkout/accept", type="jsonrpc", auth="user", methods=["POST"])
+    def checkout_accept(self, order_id, code, digest):
+        return request.env["pos.order"]._family_pos_consent(record_id(order_id), code, digest)
