@@ -60,6 +60,8 @@ class FamilyGrant(models.Model):
     starts_at = fields.Datetime(required=True)
     ends_at = fields.Datetime(required=True)
     limit_amount = fields.Monetary(required=True)
+    per_purchase_limit = fields.Monetary(default=0)
+    daily_purchase_count = fields.Integer(default=0)
     daily_limit = fields.Monetary(default=0)
     weekly_limit = fields.Monetary(default=0)
     monthly_limit = fields.Monetary(default=0)
@@ -101,6 +103,43 @@ class FamilyGrant(models.Model):
         return period_summary(grant)
 
     @api.model
+    def _set_purchase_limits(self, grant_id, per_purchase, daily_count):
+        actor = self.env["matjari.family"]._actor()
+        grant = self.sudo().search([("id", "=", grant_id),
+            ("member_id.family_id.owner_id", "=", actor.id)], limit=1)
+        if not grant:
+            raise AccessError(_("Permission not available."))
+        grant.member_id.family_id._lock()
+        grant.invalidate_recordset()
+        if grant.member_id.family_id.archived or grant.revoked or grant.member_id.state != "active":
+            raise ValidationError(_("Active permission required."))
+        if daily_count is not None and (type(daily_count) is not int or not 1 <= daily_count <= 1000):
+            raise ValidationError(_("Invalid daily purchase count."))
+        vals = {"per_purchase_limit": 0 if per_purchase is None else amount_value(per_purchase, grant.currency_id),
+                "daily_purchase_count": daily_count or 0}
+        grant._log(actor, "purchase_limits", vals)
+        grant.write(vals)
+        return grant._purchase_limits_summary()
+
+    def _purchase_limits_summary(self):
+        self.ensure_one()
+        count = self.env["matjari.family.spend"].sudo().search_count([
+            ("grant_id", "=", self.id), ("state", "in", ["reserved", "posted"])]
+            + period_domain("daily", self.env.cr.now()))
+        return {"per_purchase_limit": self.per_purchase_limit or None,
+                "daily_purchase_count": self.daily_purchase_count or None,
+                "daily_used_count": count,
+                "daily_remaining_count": max(0, self.daily_purchase_count - count) if self.daily_purchase_count else None}
+
+    def _check_purchase_limits(self, amount):
+        self.ensure_one()
+        if self.per_purchase_limit and float_compare(amount, self.per_purchase_limit,
+                precision_rounding=self.currency_id.rounding) > 0:
+            raise ValidationError(_("Per-purchase limit exceeded."))
+        if self._purchase_limits_summary()["daily_remaining_count"] == 0:
+            raise ValidationError(_("Daily purchase count exceeded."))
+
+    @api.model
     def _scopes(self, family_id):
         family = self.env["matjari.family"]._owned(family_id)
         scopes = self.env["matjari.family.merchant.scope"].sudo().search([
@@ -134,7 +173,7 @@ class FamilyGrant(models.Model):
         family = member.family_id
         family._lock()
         member.invalidate_recordset()
-        if member.state != "active":
+        if family.archived or member.state != "active":
             raise ValidationError(_("Active membership required."))
         scope = self.env["matjari.family.merchant.scope"].sudo().search([
             ("id", "=", scope_id), ("sponsor_id", "=", actor.id)], limit=1)
@@ -179,7 +218,8 @@ class FamilyGrant(models.Model):
             "details": json.dumps({"before": {"limit": self.limit_amount, "mode": self.mode,
                 "products": self.product_ids.ids, "start": str(self.starts_at), "end": str(self.ends_at),
                 "revoked": self.revoked, "daily_limit": self.daily_limit,
-                "weekly_limit": self.weekly_limit, "monthly_limit": self.monthly_limit}, "change": values or {}}, default=str),
+                "weekly_limit": self.weekly_limit, "monthly_limit": self.monthly_limit,
+                "per_purchase_limit": self.per_purchase_limit, "daily_purchase_count": self.daily_purchase_count}, "change": values or {}}, default=str),
         })
 
     @api.model
@@ -210,6 +250,7 @@ class FamilyGrant(models.Model):
         return [{"id": g.id, "membership_id": g.member_id.id, "merchant": g.company_id.name,
                  "currency": g.currency_id.name, "limit": g.limit_amount, "used": g._used(),
                  "periods": period_summary(g), "period_timezone": "UTC",
+                 "purchase_limits": g._purchase_limits_summary(),
                  "starts_at": str(g.starts_at), "ends_at": str(g.ends_at), "mode": g.mode,
                  "products": g.product_ids.ids, "revoked": g.revoked, "merchant_approved": g.scope_id.approved}
                 for g in self.sudo().search(domain)]
@@ -257,6 +298,7 @@ class FamilyGrant(models.Model):
             raise ValidationError(_("Checkout reference already used."))
         if float_compare(grant._used() + amount, grant.limit_amount, precision_rounding=grant.currency_id.rounding) > 0:
             raise ValidationError(_("Spending limit exceeded."))
+        grant._check_purchase_limits(amount)
         grant._check_periodic_caps(amount)
         grant._check_shared_cap(amount)
         return spend.create({"grant_id": grant.id, "reference": reference, "amount": amount,
@@ -278,7 +320,7 @@ class FamilyGrant(models.Model):
         if not selected:
             raise ValidationError(_("Empty purchase."))
         now = fields.Datetime.now()
-        if grant.revoked or member.state != "active" or not scope.approved or not grant.starts_at <= now < grant.ends_at:
+        if grant.revoked or member.family_id.archived or member.state != "active" or not scope.approved or not grant.starts_at <= now < grant.ends_at:
             raise AccessError(_("Purchase permission unavailable."))
         allowed = set(grant.product_ids.ids)
         if (grant.mode == "allow" and not selected <= allowed) or (grant.mode == "deny" and selected & allowed):

@@ -29,3 +29,15 @@ class FamilyAPI(http.Controller):
     @http.route("/family/v1/remove", type="jsonrpc", auth="user", methods=["POST"])
     def remove(self, membership_id):
         return request.env["matjari.family"]._remove(record_id(membership_id))
+
+    @http.route("/family/v1/rename", type="jsonrpc", auth="user", methods=["POST"])
+    def rename(self, family_id, name):
+        return request.env["matjari.family"]._rename_family(record_id(family_id), name)
+
+    @http.route("/family/v1/suspend", type="jsonrpc", auth="user", methods=["POST"])
+    def suspend(self, membership_id, suspended):
+        return request.env["matjari.family"]._set_member_suspended(record_id(membership_id), suspended)
+
+    @http.route("/family/v1/archive", type="jsonrpc", auth="user", methods=["POST"])
+    def archive(self, family_id):
+        return request.env["matjari.family"]._archive_family(record_id(family_id))

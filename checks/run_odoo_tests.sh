@@ -42,6 +42,9 @@ set +e
 RC=$?
 set -e
 echo "Odoo exit code: $RC; inspect $WORK/odoo.log"
+if [[ "${FAMILY_TEST_DIAGNOSTICS:-0}" == 1 && -f "$WORK/odoo.log" ]]; then
+  tail -n 250 "$WORK/odoo.log"
+fi
 # Treat missing summary, no tests, or logged failures as a failed gate.
 "$PYTHON" "$ROOT/checks/verify_odoo_log.py" "$WORK/odoo.log" "$RC"
 echo "Test database retained for inspection: $DB"

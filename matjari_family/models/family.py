@@ -10,6 +10,7 @@ class Family(models.Model):
 
     name = fields.Char(required=True)
     owner_id = fields.Many2one("res.users", required=True, ondelete="restrict", index=True)
+    archived = fields.Boolean(default=False, readonly=True, copy=False)
     member_ids = fields.One2many("matjari.family.member", "family_id")
     lock_version = fields.Integer(default=0, readonly=True, copy=False)
 
@@ -58,6 +59,8 @@ class Family(models.Model):
         actor = self._actor()
         family = self._owned(family_id)
         family._lock()
+        if family.archived:
+            raise ValidationError(_("Archived family."))
         try:
             number = canonical_phone(phone)
         except ValueError:
@@ -68,9 +71,9 @@ class Family(models.Model):
             raise ValidationError(_("No eligible registered account."))
         members = self.env["matjari.family.member"].sudo()
         member = members.search([("family_id", "=", family.id), ("user_id", "=", identity.user_id.id)], limit=1)
-        if member and member.state in ("pending", "active"):
+        if member and member.state in ("pending", "active", "suspended"):
             return member.id
-        if members.search_count([("family_id", "=", family.id), ("state", "in", ["pending", "active"])]) >= 50:
+        if members.search_count([("family_id", "=", family.id), ("state", "in", ["pending", "active", "suspended"])]) >= 50:
             raise ValidationError(_("Family member limit reached."))
         if member:
             member.write({"state": "pending"})
@@ -91,7 +94,7 @@ class Family(models.Model):
         family = member.family_id
         family._lock()
         member.invalidate_recordset()
-        if member.state != "pending":
+        if family.archived or member.state != "pending":
             raise ValidationError(_("Invitation is no longer pending."))
         member.write({"state": "active" if accept else "declined"})
         family._audit(actor, "accept" if accept else "decline", member)
@@ -106,10 +109,56 @@ class Family(models.Model):
         family = member.family_id
         family._lock()
         member.invalidate_recordset()
-        if member.state in ("pending", "active"):
+        if member.state in ("pending", "active", "suspended"):
             member._before_family_removal()
             member.write({"state": "removed"})
             family._audit(actor, "remove", member)
+        return True
+
+    @api.model
+    def _rename_family(self, family_id, name):
+        actor = self._actor()
+        family = self._owned(family_id)
+        family._lock()
+        if family.archived or not isinstance(name, str) or not name.strip() or len(name) > 120:
+            raise ValidationError(_("Invalid family name or archived family."))
+        family.write({"name": name.strip()})
+        family._audit(actor, "rename")
+        return True
+
+    @api.model
+    def _set_member_suspended(self, membership_id, suspended):
+        actor = self._actor()
+        if type(suspended) is not bool:
+            raise ValidationError(_("Expected a boolean."))
+        member = self.env["matjari.family.member"].sudo().search([
+            ("id", "=", membership_id), ("family_id.owner_id", "=", actor.id)], limit=1)
+        if not member:
+            raise AccessError(_("Membership not available."))
+        family = member.family_id
+        family._lock()
+        member.invalidate_recordset()
+        if family.archived or member.state not in ("active", "suspended"):
+            raise ValidationError(_("Active or suspended member required."))
+        target = "suspended" if suspended else "active"
+        if member.state != target:
+            if suspended:
+                member._before_family_removal()
+            member.write({"state": target})
+            family._audit(actor, "suspend" if suspended else "resume", member)
+        return True
+
+    @api.model
+    def _archive_family(self, family_id):
+        actor = self._actor()
+        family = self._owned(family_id)
+        family._lock()
+        if not family.archived:
+            members = family.member_ids.filtered(lambda m: m.state in ("pending", "active", "suspended"))
+            members._before_family_removal()
+            members.write({"state": "removed"})
+            family.write({"archived": True})
+            family._audit(actor, "archive")
         return True
 
     @api.model
@@ -117,9 +166,9 @@ class Family(models.Model):
         actor = self._actor()
         families = self.sudo().search([("owner_id", "=", actor.id)])
         memberships = self.env["matjari.family.member"].sudo().search([
-            ("user_id", "=", actor.id), ("state", "in", ["pending", "active"])])
+            ("user_id", "=", actor.id), ("state", "in", ["pending", "active", "suspended"])])
         return {
-            "owned": [{"id": f.id, "name": f.name, "members": [
+            "owned": [{"id": f.id, "name": f.name, "archived": f.archived, "members": [
                 {"id": m.id, "name": m.user_id.name, "state": m.state}
                 for m in f.member_ids]} for f in families],
             "memberships": [{"id": m.id, "family_id": m.family_id.id,
@@ -135,7 +184,7 @@ class Member(models.Model):
     family_id = fields.Many2one("matjari.family", required=True, ondelete="restrict", index=True)
     user_id = fields.Many2one("res.users", required=True, ondelete="restrict", index=True)
     state = fields.Selection([("pending", "Pending"), ("active", "Active"),
-        ("declined", "Declined"), ("removed", "Removed")], default="pending", required=True)
+        ("declined", "Declined"), ("removed", "Removed"), ("suspended", "Suspended")], default="pending", required=True)
     _unique_member = models.Constraint("UNIQUE(family_id, user_id)", "Membership already exists.")
 
     def _before_family_removal(self):
@@ -152,4 +201,5 @@ class Audit(models.Model):
     actor_id = fields.Many2one("res.users", required=True, ondelete="restrict")
     member_id = fields.Many2one("matjari.family.member", ondelete="restrict")
     event = fields.Selection([("create", "Create"), ("invite", "Invite"),
-        ("accept", "Accept"), ("decline", "Decline"), ("remove", "Remove")], required=True)
+        ("accept", "Accept"), ("decline", "Decline"), ("remove", "Remove"),
+        ("rename", "Rename"), ("suspend", "Suspend"), ("resume", "Resume"), ("archive", "Archive")], required=True)

@@ -63,3 +63,8 @@ class FamilyCommerceAPI(http.Controller):
     @http.route("/family/v1/commerce/limit_requests/withdraw", type="jsonrpc", auth="user", methods=["POST"])
     def withdraw_limit_request(self, request_id):
         return request.env["matjari.family.limit.request"]._withdraw(record_id(request_id))
+
+    @http.route("/family/v1/commerce/grant/purchase_limits", type="jsonrpc", auth="user", methods=["POST"])
+    def purchase_limits(self, grant_id, per_purchase, daily_count):
+        return request.env["matjari.family.grant"]._set_purchase_limits(
+            record_id(grant_id), per_purchase, daily_count)

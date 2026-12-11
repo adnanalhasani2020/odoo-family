@@ -31,6 +31,11 @@ class FamilyGrant(models.Model):
             if any(not (p.pos_categ_ids & categories) for p in products):
                 raise ValidationError(_("Product category unavailable in this point of sale."))
         caps = [grant.limit_amount - grant._used()]
+        limits = grant._purchase_limits_summary()
+        if limits["per_purchase_limit"] is not None:
+            caps.append(limits["per_purchase_limit"])
+        if limits["daily_remaining_count"] == 0:
+            caps.append(0)
         caps += [v["remaining"] for v in period_summary(grant).values() if v["limit"] is not None]
         budget = self.env["matjari.family.budget"].sudo().with_context({}).search([
             ("family_id", "=", grant.member_id.family_id.id), ("scope_id", "=", grant.scope_id.id),

@@ -57,3 +57,30 @@ class TestFamily(TransactionCase):
             family.with_user(member).browse(fid).check_access("read")
         with self.assertRaises(AccessError):
             self.env["matjari.family.member"].with_user(member).browse(mid).check_access("write")
+
+    def test_family_lifecycle(self):
+        users = self.env["res.users"]
+        owner = users.create({"name": "Lifecycle owner", "login": "family-life-owner"})
+        member = users.create({"name": "Lifecycle member", "login": "family-life-member"})
+        identity = self.env["matjari.phone.identity"].sudo()
+        identity._bind(owner, "+967700000081", "sms")
+        identity._bind(member, "+967700000082", "sms")
+        service = self.env["matjari.family"]
+        fid = service.with_user(owner)._create_family("Lifecycle")
+        mid = service.with_user(owner)._invite(fid, "+967700000082")
+        service.with_user(member)._respond(mid, True)
+        with self.assertRaises(AccessError):
+            service.with_user(member)._set_member_suspended(mid, True)
+        service.with_user(owner)._rename_family(fid, "Renamed")
+        service.with_user(owner)._set_member_suspended(mid, True)
+        row = self.env["matjari.family.member"].browse(mid)
+        self.assertEqual(row.state, "suspended")
+        self.assertEqual(service.with_user(owner)._invite(fid, "+967700000082"), mid)
+        self.assertEqual(row.state, "suspended")
+        service.with_user(owner)._set_member_suspended(mid, False)
+        self.assertEqual(row.state, "active")
+        service.with_user(owner)._archive_family(fid)
+        self.assertEqual(row.state, "removed")
+        self.assertTrue(service.browse(fid).archived)
+        with self.assertRaises(ValidationError):
+            service.with_user(owner)._invite(fid, "+967700000082")

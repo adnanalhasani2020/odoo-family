@@ -1,6 +1,6 @@
 {
     "name": "Matjari Family",
-    "version": "20.0.1.1.0",
+    "version": "20.0.1.2.0",
     "summary": "Verified family membership and consent",
     "license": "LGPL-3",
     "depends": ["matjari_phone_identity"],

@@ -129,3 +129,39 @@ class TestCommerce(TransactionCase):
         second = requests.with_user(buyer)._submit(gid, "total", 200)
         grants.with_user(owner)._revoke(gid)
         self.assertEqual(requests.browse(second["id"]).state, "obsolete")
+
+    def test_purchase_limits_and_suspension(self):
+        users = self.env["res.users"]
+        owner = users.create({"name": "Purchase owner", "login": "purchase-cap-owner"})
+        buyer = users.create({"name": "Purchase buyer", "login": "purchase-cap-buyer"})
+        identity = self.env["matjari.phone.identity"].sudo()
+        identity._bind(owner, "+967700000083", "sms")
+        identity._bind(buyer, "+967700000084", "sms")
+        family = self.env["matjari.family"]
+        fid = family.with_user(owner)._create_family("Purchase caps")
+        mid = family.with_user(owner)._invite(fid, "+967700000084")
+        family.with_user(buyer)._respond(mid, True)
+        scope = self.env["matjari.family.merchant.scope"].create({
+            "company_id": self.env.company.id, "sponsor_id": owner.id, "approved": True})
+        now = fields.Datetime.now()
+        service = self.env["matjari.family.grant"]
+        gid = service.with_user(owner)._configure(mid, scope.id, str(now - timedelta(hours=1)),
+            str(now + timedelta(days=1)), 1000, "all", [])
+        grant = service.browse(gid)
+        product = self.env["product.product"].create({"name": "Limited product"})
+        with self.assertRaises(AccessError):
+            service.with_user(buyer)._set_purchase_limits(gid, 50, 1)
+        service.with_user(owner)._set_purchase_limits(gid, 50, 1)
+        with self.assertRaises(ValidationError):
+            grant._reserve(buyer, self.env.company, product, 51, "above-single")
+        grant._reserve(buyer, self.env.company, product, 40, "first")
+        with self.assertRaises(ValidationError):
+            grant._reserve(buyer, self.env.company, product, 1, "above-count")
+        grant._settle("first", False)
+        grant._reserve(buyer, self.env.company, product, 40, "second")
+        grant._settle("second", True)
+        family.with_user(owner)._set_member_suspended(mid, True)
+        family.with_user(owner)._set_member_suspended(mid, False)
+        self.assertTrue(grant.revoked)
+        with self.assertRaises(AccessError):
+            grant._reserve(buyer, self.env.company, product, 1, "after-resume")

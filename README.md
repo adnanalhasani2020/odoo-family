@@ -85,3 +85,5 @@ Experimental POS service checkout: manager prepares a saved native unpaid draft,
 Runtime gate: `bash checks/run_odoo_tests.sh core` or `full` on a trusted host with the real Odoo and private phone checkouts. See docs/runtime_tests.md. Public CI does not expose private dependency source or logs.
 
 Odoo 20 access definitions use native ir.access.csv (operation/domain); the old ir.model.access/ir.rule files are not loaded. No core or identity model is copied. Cross-repository runtime CI belongs in the private identity repository, with pinned independent public family and Odoo checkouts.
+
+Family lifecycle: /family/v1/rename, /suspend, /archive. Suspension revokes existing grants; resume does not restore them. Archive retains history, removes memberships, revokes grants and prevents invitations. /family/v1/commerce/grant/purchase_limits accepts per_purchase and daily_count (null disables each; both values required). Daily count uses UTC and includes reserved and posted commitments, including fully credited posted purchases; released commitments do not count. See docs/lifecycle.md.
