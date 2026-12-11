@@ -54,3 +54,119 @@ especially POS sync, session closure, invoice generation and other addons.
 Native ordinary POS sales are not converted into family orders.
 The earlier preview-only description refers to the eligibility endpoint;
 this experimental checkout path is not production validated.
+
+## Member refusal and order history
+
+The authenticated intended buyer can POST /family/v1/pos/checkout/decline with
+order_id and the original challenge code, before expiry and while pending or
+accepted. Decline clears the challenge and prevents finalization; no cap is
+reserved. The manager must cancel the native unpaid draft using the existing
+abort action. A previous per-purchase owner approval does not override refusal.
+
+POST /family/v1/pos/checkout/history (before_id optional) returns up to 50
+native linked order summaries to the verified buyer or sponsor only, including
+expired display state. No challenge, secret hash or invoice details are returned.
+
+Standard refunds explicitly referencing a linked POS order/line are blocked
+until the dedicated native refund and cap-credit workflow exists. Ordinary POS
+orders remain eligible for ordinary refunds. This restriction does not implement
+accounting reversals or prohibit unrelated manual accounting documents.
+
+## Accounting protection and challenge renewal
+
+A committed family POS invoice is protected from cancellation, reset to draft,
+linked reversals and financial line edits. The usual receivable settlement
+and reconciliation fields are not deliberately frozen. This guard does not
+implement POS refunds, nor does it guarantee that unrelated manual accounting
+entries are prevented. Test session closure, reconciliation and normal invoices
+on a real server before production use.
+
+A POS manager may call action_family_pos_refresh_challenge on an unchanged
+pending unpaid order. The old challenge is invalidated and a new ten-minute
+challenge (bounded by the grant expiration) is returned. Accepted, declined,
+cancelled and committed orders cannot be renewed. No funds are reserved.
+
+## Experimental full native service refund
+
+The manager action action_family_pos_full_refund requires both POS manager
+and accounting manager rights (or superuser). It accepts no client financial
+values. Only a committed, fully invoiced positive service order with a single
+native pay_later payment and an open session on the same POS is supported.
+No previous refund, reversal, or credit may exist. Native refund creation,
+negative customer-account payment, native posted out_refund and restoration
+of the original commitment occur in one transaction. Both orders are linked
+and protected; repeating the action returns the existing result. This is not
+cash repayment and does not promise settlement/reconciliation; native accounts
+remain the source of truth. Partial refunds, goods, offline flows, taxes changed
+after original sale and session closing must be tested separately. The original
+one-time purchase authorization is not automatically rearmed.
+
+## Experimental partial service refund
+
+The same dual-authority merchant action accepts a unique request key (16–100
+ASCII letters/digits/hyphen/underscore) and a list of original POS line IDs and
+positive quantities (up to six decimals). It never accepts a price or total.
+Existing posted native refunds must match cumulative family credit; quantities
+and money cannot exceed the original outstanding commitment. A retry with
+the same key and identical line selection returns its original result; a key
+with changed quantities is rejected. Remaining quantities can be refunded by
+another partial request; the full-refund action is not used after partial
+refunds. Original and refund orders remain linked and protected. Partial
+refunds are not cash payments and do not rearm single-purchase grants.
+Rounding discrepancies and changed taxes may require manual review. Runtime
+tests for partial, duplicate, changed-key and over-quantity behavior are
+required before merge; goods and offline checkout remain unsupported.
+
+## Native session lifecycle regression
+
+Tests cover closing an invoiced family purchase session, refunding it in a new
+session, closing the refund session, blocking closure while a family draft is
+pending, and competing accepted drafts that together exceed the cap. The latter
+is a sequential contention regression (not a separate-transaction concurrency
+proof). No additional financial or session ledger is introduced.
+
+## Experimental native POS goods adapter
+
+Install the separate optional matjari_family_pos_stock addon with native
+pos_stock. Only untracked inventory products with immediate direct internal
+to customer delivery are supported. Available quantities are checked at
+prepare, consent and finalize. The actual native completed picking and its
+quantities must match before the family commitment settles; pending stock
+operations cause rollback. No goods refunds, tracked items, ship-later,
+consignment or session-end stock processing are supported by this candidate.
+The availability check is not a guarantee against concurrent ordinary POS
+stock sales; native inventory contention and stock evidence mutation require
+additional review before production. Full test profile includes the addon.
+
+## Experimental untracked goods refunds and evidence protection
+
+The optional POS stock adapter reuses the native financial refund workflow.
+Before any credit, completed original picking and prior return pickings must
+match original products, units, quantities and exact direct locations.
+The new native return must be done before the cap is restored. Partial and
+full goods refunds use the same native credit and idempotency logic. Completed
+linked pickings, moves and move lines are protected; native linked stock-only
+returns cannot bypass the dedicated workflow. This is intentionally restricted
+to untracked, unpackaged, non-consignment goods in the original locations.
+Independent manual inventory adjustments are not prevented. Runtime validation,
+ordinary stock operation regression, stock contention and tracked goods are
+still required before production use.
+
+## Experimental tracked goods in POS
+
+One existing unambiguous lot per line, or one unique serial with quantity one
+per line. The consent digest binds selected lot IDs/names and source location.
+Native stock details must match each selected product and lot/serial quantity;
+refunds reuse the original line and its lot identity. Serial partial refunds
+select an entire quantity-one line. No new lots, mixed lots per line, packages,
+consignment, offline, ship-later, or session-end delivery. Direct changes to POS
+lot records are blocked on protected orders. This candidate needs runtime tests
+and broader stock contention review before production use.
+
+For every goods order the consent digest also binds the native source,
+customer destination and operation type. Pending goods challenges from the
+previous experimental version require cancellation and fresh consent.
+After delivery, exact source stock availability must not be negative.
+Tests reject unknown/duplicate serials and stock lost after consent.
+This is a fail-closed check within the transaction, not a proof of safety
+against every concurrent ordinary POS transaction.

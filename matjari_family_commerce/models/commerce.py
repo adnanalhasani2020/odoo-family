@@ -4,7 +4,7 @@ from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tools import float_compare
 
-from .limits import period_domain, period_values, period_summary, check_periods
+from .limits import period_domain, period_values, period_summary, check_periods, commitment_total
 
 
 def amount_value(value, currency):
@@ -90,10 +90,9 @@ class FamilyGrant(models.Model):
 
     def _used(self, period=None, now=None):
         self.ensure_one()
-        rows = self.env["matjari.family.spend"].sudo().search([
-            ("grant_id", "=", self.id), ("state", "in", ["reserved", "posted"])]
-            + period_domain(period, now or self.env.cr.now()))
-        return self.currency_id.round(sum(row.amount - row.refunded_amount for row in rows))
+        domain = [("grant_id", "=", self.id), ("state", "in", ["reserved", "posted"])]
+        domain += period_domain(period, now or self.env.cr.now())
+        return commitment_total(self.env["matjari.family.spend"], domain, self.currency_id)
 
     @api.model
     def _set_periodic_limits(self, grant_id, limits):
@@ -261,7 +260,7 @@ class FamilyGrant(models.Model):
         if self.per_purchase_limit and float_compare(amount, self.per_purchase_limit,
                 precision_rounding=self.currency_id.rounding) > 0:
             raise ValidationError(_("Per-purchase limit exceeded."))
-        if self._purchase_limits_summary()["daily_remaining_count"] == 0:
+        if self.daily_purchase_count and self._purchase_limits_summary()["daily_remaining_count"] == 0:
             raise ValidationError(_("Daily purchase count exceeded."))
 
     @api.model
@@ -272,20 +271,72 @@ class FamilyGrant(models.Model):
         return [{"id": s.id, "merchant": s.company_id.name, "currency": s.company_id.currency_id.name} for s in scopes]
 
     @api.model
-    def _catalog(self, family_id, scope_id, query="", offset=0):
+    def _catalog_scope(self, family_id, scope_id):
         family = self.env["matjari.family"]._owned(family_id)
-        if not isinstance(query, str) or len(query) > 100 or type(offset) is not int or not 0 <= offset <= 100000:
-            raise ValidationError(_("Invalid search."))
-        scope = self.env["matjari.family.merchant.scope"].sudo().search([
+        if family.archived:
+            raise AccessError(_("Archived family."))
+        scope = self.env["matjari.family.merchant.scope"].sudo().with_context({}).search([
             ("id", "=", scope_id), ("sponsor_id", "=", family.owner_id.id), ("approved", "=", True)], limit=1)
         if not scope:
             raise AccessError(_("Merchant not available."))
-        products = self.env["product.product"].sudo().search([
-            ("active", "=", True), ("sale_ok", "=", True),
-            "|", ("company_id", "=", False), ("company_id", "=", scope.company_id.id),
-            ("name", "ilike", query)], limit=51, offset=offset, order="id")
-        return {"products": [{"id": p.id, "name": p.display_name} for p in products[:50]],
+        return scope
+
+    @api.model
+    def _catalog_domain(self, scope):
+        return [("active", "=", True), ("sale_ok", "=", True),
+                ("company_id", "in", [False, scope.company_id.id])]
+
+    @api.model
+    def _catalog(self, family_id, scope_id, query="", offset=0, category_id=None):
+        scope = self._catalog_scope(family_id, scope_id)
+        if not isinstance(query, str) or len(query) > 100 or type(offset) is not int or not 0 <= offset <= 100000:
+            raise ValidationError(_("Invalid search."))
+        if category_id is not None and (type(category_id) is not int or not 0 < category_id <= 2147483647):
+            raise ValidationError(_("Invalid category."))
+        domain = self._catalog_domain(scope)
+        if category_id is not None:
+            domain.append(("categ_id", "child_of", category_id))
+        query = query.strip()
+        if query:
+            domain += ["|", "|", ("name", "ilike", query), ("default_code", "ilike", query),
+                       ("barcode", "=", query)]
+        products = self.env["product.product"].sudo().with_context(
+            allowed_company_ids=[scope.company_id.id], lang=self.env.user.lang or "en_US").with_company(
+            scope.company_id).search(domain, limit=51, offset=offset, order="id")
+        return {"products": [{"id": p.id, "name": p.display_name, "code": p.default_code or None,
+                    "barcode": p.barcode or None, "category_id": p.categ_id.id,
+                    "category": p.categ_id.display_name, "unit_id": p.uom_id.id,
+                    "unit": p.uom_id.display_name} for p in products[:50]],
                 "next_offset": offset + 50 if len(products) > 50 else None}
+
+    @api.model
+    def _catalog_categories(self, family_id, scope_id, parent_id=None, after_id=0):
+        scope = self._catalog_scope(family_id, scope_id)
+        if (parent_id is not None and (type(parent_id) is not int or not 0 < parent_id <= 2147483647)
+                or type(after_id) is not int or not 0 <= after_id <= 2147483647):
+            raise ValidationError(_("Invalid category cursor."))
+        # Native category tree only; never expose unrelated merchant categories.
+        categories = self.env["product.category"].sudo().with_context(lang=self.env.user.lang or "en_US")
+        products = self.env["product.product"].sudo().with_context(
+            allowed_company_ids=[scope.company_id.id]).with_company(scope.company_id)
+        domain = self._catalog_domain(scope)
+        rows = []
+        cursor = after_id
+        while len(rows) < 51:
+            batch = categories.search([("parent_id", "=", parent_id or False), ("id", ">", cursor)],
+                                      order="id", limit=100)
+            if not batch:
+                break
+            for category in batch:
+                if products.search_count(domain + [("categ_id", "child_of", category.id)], limit=1):
+                    rows.append({"id": category.id, "name": category.name,
+                                 "parent_id": category.parent_id.id or None})
+                    if len(rows) == 51:
+                        break
+            cursor = batch[-1].id
+            if len(batch) < 100:
+                break
+        return {"categories": rows[:50], "next_after_id": rows[49]["id"] if len(rows) > 50 else None}
 
     @api.model
     def _configure(self, membership_id, scope_id, starts_at, ends_at, limit, mode, product_ids):
@@ -375,14 +426,72 @@ class FamilyGrant(models.Model):
             if not self.env["matjari.family.member"].sudo().search_count([
                 ("family_id", "=", family.id), ("user_id", "=", actor.id), ("state", "=", "active")]):
                 raise AccessError(_("Family not available."))
-        return [{"id": g.id, "membership_id": g.member_id.id, "merchant": g.company_id.name,
-                 "currency": g.currency_id.name, "limit": g.limit_amount, "used": g._used(),
+        now = fields.Datetime.now()
+        return [g._mobile_summary(now) for g in self.sudo().search(domain)]
+
+    def _mobile_summary(self, now):
+        self.ensure_one()
+        g = self
+        used = g._used()
+        remaining = g.currency_id.round(max(0, g.limit_amount - used))
+        single = g._single_purchase_summary()
+        member = g.member_id
+        owner = member.family_id.owner_id
+        identities = self.env["matjari.phone.identity"].sudo()
+        if g.revoked or member.family_id.archived or member.state != "active":
+            status = "revoked"
+        elif not g.scope_id.approved:
+            status = "merchant_unapproved"
+        elif (not owner.active or not member.user_id.active or
+              identities.search_count([("user_id", "in", (owner | member.user_id).ids)]) != 2):
+            status = "account_unavailable"
+        elif g.currency_id != g.company_id.currency_id:
+            status = "currency_changed"
+        elif now >= g.ends_at:
+            status = "expired"
+        elif now < g.starts_at:
+            status = "not_started"
+        elif not single["available"]:
+            status = "single_purchase_unavailable"
+        elif not remaining:
+            status = "limit_exhausted"
+        else:
+            status = "active"
+        # Display status only, never an authorization for a particular basket.
+        return {"id": g.id, "membership_id": member.id, "merchant": g.company_id.name,
+                 "scope_id": g.scope_id.id, "company_id": g.company_id.id,
+                 "currency": g.currency_id.name, "limit": g.limit_amount, "used": used,
+                 "remaining": remaining, "status": status, "checkout_authorized": False,
                  "periods": period_summary(g), "period_timezone": "UTC",
                  "purchase_limits": g._purchase_limits_summary(), "purchase_rules": g._purchase_rules_summary(), "require_purchase_approval": g.require_purchase_approval,
-                 "single_purchase": g._single_purchase_summary(),
+                 "single_purchase": single,
                  "starts_at": str(g.starts_at), "ends_at": str(g.ends_at), "mode": g.mode,
                  "products": g.product_ids.ids, "revoked": g.revoked, "merchant_approved": g.scope_id.approved}
-                for g in self.sudo().search(domain)]
+
+    @api.model
+    def _policy_history(self, grant_id, before_id=None):
+        actor = self.env["matjari.family"]._actor()
+        grant = self.sudo().search([("id", "=", grant_id),
+            ("member_id.family_id.owner_id", "=", actor.id)], limit=1)
+        if not grant:
+            raise AccessError(_("Permission not available."))
+        if before_id is not None and (type(before_id) is not int or not 0 < before_id <= 2147483647):
+            raise ValidationError(_("Invalid activity cursor."))
+        domain = [("grant_id", "=", grant.id)]
+        if before_id is not None:
+            domain.append(("id", "<", before_id))
+        rows = self.env["matjari.family.grant.audit"].sudo().search(domain, order="id desc", limit=51)
+        import json
+        result = []
+        for row in rows[:50]:
+            try:
+                details = json.loads(row.details or "{}")
+            except (TypeError, ValueError):
+                details = {}
+            result.append({"id": row.id, "event": row.event,
+                           "actor": row.actor_id.name, "created_at": str(row.create_date),
+                           "details": details if isinstance(details, dict) else {}})
+        return {"rows": result, "next_before_id": rows[49].id if len(rows) > 50 else None}
 
     @api.model
     def _history(self, grant_id, before_id=None):

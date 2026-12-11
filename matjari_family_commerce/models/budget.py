@@ -3,7 +3,7 @@ from odoo.exceptions import AccessError, ValidationError
 from odoo.tools import float_compare
 
 from .commerce import amount_value
-from .limits import period_domain, period_values, period_summary
+from .limits import period_domain, period_values, period_summary, commitment_total
 
 
 class FamilyBudget(models.Model):
@@ -24,14 +24,12 @@ class FamilyBudget(models.Model):
 
     def _used(self, period=None, now=None):
         self.ensure_one()
-        rows = self.env["matjari.family.spend"].sudo().search([
+        domain = [
             ("grant_id.member_id.family_id", "=", self.family_id.id),
             ("grant_id.scope_id", "=", self.scope_id.id),
             ("state", "in", ["reserved", "posted"])]
-            + period_domain(period, now or self.env.cr.now()))
-        if any(row.currency_id != self.currency_id for row in rows):
-            raise ValidationError(_("Historical commitments use another currency."))
-        return self.currency_id.round(sum(row.amount - row.refunded_amount for row in rows))
+        domain += period_domain(period, now or self.env.cr.now())
+        return commitment_total(self.env["matjari.family.spend"], domain, self.currency_id)
 
     @api.model
     def _owned_scope(self, family_id, scope_id):

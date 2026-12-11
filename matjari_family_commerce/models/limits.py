@@ -47,3 +47,17 @@ def check_periods(record, amount):
         if cap and float_compare(record._used(period, now) + amount, cap,
                                  precision_rounding=record.currency_id.rounding) > 0:
             raise ValidationError(record.env._("Spending limit exceeded for period: %s", period))
+
+
+def commitment_total(spend, domain, currency):
+    """Compute net reserved/posted commitments in the database, not Python.
+
+    Group by currency so historical mixed currencies fail closed. ORM aggregation
+    flushes pending values and participates in the same checkout transaction.
+    """
+    groups = spend.sudo().with_context({})._read_group(
+        domain, ["currency_id"], ["amount:sum", "refunded_amount:sum"])
+    if any(group_currency != currency for group_currency, _, _ in groups):
+        raise ValidationError(_("Historical commitments use another currency."))
+    return currency.round(sum((amount or 0) - (credit or 0)
+                              for _, amount, credit in groups))

@@ -195,6 +195,32 @@ class Family(models.Model):
         return True
 
     @api.model
+    def _activity(self, family_id, before_id=None):
+        """Owner sees all lifecycle events; members see only their own."""
+        actor = self._actor()
+        if before_id is not None and (type(before_id) is not int or not 0 < before_id <= 2147483647):
+            raise ValidationError(_("Invalid activity cursor."))
+        family = self.sudo().browse(family_id).exists()
+        if not family:
+            raise AccessError(_("Family not available."))
+        domain = [("family_id", "=", family.id)]
+        if family.owner_id != actor:
+            member = self.env["matjari.family.member"].sudo().search([
+                ("family_id", "=", family.id), ("user_id", "=", actor.id)], limit=1)
+            if not member:
+                raise AccessError(_("Family not available."))
+            domain.append(("member_id", "=", member.id))
+        if before_id is not None:
+            domain.append(("id", "<", before_id))
+        rows = self.env["matjari.family.audit"].sudo().search(domain, limit=51, order="id desc")
+        return {"rows": [{"id": row.id, "event": row.event,
+                          "membership_id": row.member_id.id or None,
+                          "created_at": str(row.create_date),
+                          "actor": row.actor_id.name}
+                         for row in rows[:50]],
+                "next_before_id": rows[49].id if len(rows) > 50 else None}
+
+    @api.model
     def _list_for_actor(self):
         actor = self._actor()
         families = self.sudo().search([("owner_id", "=", actor.id)])

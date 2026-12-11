@@ -11,8 +11,8 @@ PROFILE="${1:-full}"
 case "$PROFILE" in
   core) MODULES=matjari_phone_identity,matjari_family,matjari_family_commerce
         TAGS=/matjari_family,/matjari_family_commerce ;;
-  full) MODULES=matjari_phone_identity,matjari_family,matjari_family_commerce,matjari_family_sale,matjari_family_stock,matjari_family_pos
-        TAGS=/matjari_family,/matjari_family_commerce,/matjari_family_sale,/matjari_family_stock,/matjari_family_pos ;;
+  full) MODULES=matjari_phone_identity,matjari_family,matjari_family_commerce,matjari_family_sale,matjari_family_stock,matjari_family_pos,matjari_family_pos_stock
+        TAGS=/matjari_family,/matjari_family_commerce,/matjari_family_sale,/matjari_family_stock,/matjari_family_pos,/matjari_family_pos_stock ;;
   *) echo "Usage: $0 [core|full]" >&2; exit 2 ;;
 esac
 ODOO_ROOT="$(cd "$ODOO_ROOT" && pwd)"
@@ -48,4 +48,13 @@ if [[ "${FAMILY_TEST_DIAGNOSTICS:-0}" == 1 && -f "$WORK/odoo.log" ]]; then
 fi
 # Treat missing summary, no tests, or logged failures as a failed gate.
 "$PYTHON" "$ROOT/checks/verify_odoo_log.py" "$WORK/odoo.log" "$RC"
+if [[ "$PROFILE" == full ]]; then
+  echo "Running two independent PostgreSQL transactions against the same cap"
+  FAMILY_CONCURRENCY_TEST_DB="$DB" "$PYTHON" "$ODOO_ROOT/odoo-bin" shell \
+    -c "$WORK/odoo.conf" -d "$DB" \
+    --addons-path="$ODOO_ROOT/odoo/addons,$ODOO_ROOT/addons,$PHONE_ROOT,$ROOT" \
+    --data-dir="$WORK/data" --no-http --workers=0 --max-cron-threads=0 \
+    < "$ROOT/checks/test_concurrent_checkout.py" | tee "$WORK/concurrency.log"
+  grep -Fxq "FAMILY_CONCURRENCY_ALL_PASSED" "$WORK/concurrency.log"
+fi
 echo "Test database retained for inspection: $DB"
