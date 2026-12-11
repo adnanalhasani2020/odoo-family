@@ -71,3 +71,5 @@ Shared merchant budget: `/family/v1/commerce/budget` (family_id, scope_id) and `
 Periodic API: /family/v1/commerce/grant/periods (grant_id, limits), /family/v1/commerce/budget/periods (family_id, scope_id, limits). The limits object accepts daily, weekly, monthly positive amounts or null to disable each; omitted keys stay unchanged. Periods are UTC calendar windows, week starts Monday. See docs/budget.md.
 
 Limit increases: authenticated /family/v1/commerce/limit_requests (before_id optional), /submit (grant_id, kind, proposed, reason optional), /decide (request_id, accept), /withdraw (request_id), all under that prefix. kind is total/daily/weekly/monthly. See docs/limit_requests.md.
+
+Credit notes: the sale adapter supports explicitly applying eligible native posted credit notes to family caps, with immutable source links and cumulative credit validation. See docs/credits.md. No separate refund/accounting document is created.

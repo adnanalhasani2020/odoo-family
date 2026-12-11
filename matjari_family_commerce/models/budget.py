@@ -31,7 +31,7 @@ class FamilyBudget(models.Model):
             + period_domain(period, now or self.env.cr.now()))
         if any(row.currency_id != self.currency_id for row in rows):
             raise ValidationError(_("Historical commitments use another currency."))
-        return self.currency_id.round(sum(rows.mapped("amount")))
+        return self.currency_id.round(sum(row.amount - row.refunded_amount for row in rows))
 
     @api.model
     def _owned_scope(self, family_id, scope_id):

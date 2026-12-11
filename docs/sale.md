@@ -15,12 +15,12 @@ the spend entry. No separate invoice or accounting model. Native invoices
 use the sponsor customer. The grant and buyer references remain on sale.order.
 
 Initial conservative restrictions: one company currency, regular products
-only, no edits to commercial lines after creation, confirmed cancellation only for undelivered, uninvoiced service orders without payment transactions, no downpayment line creation, no refunds, no POS,
+only, no edits to commercial lines after creation, confirmed cancellation only for undelivered, uninvoiced service orders without payment transactions, no downpayment line creation, restricted posted credit-note restoration, no POS,
 no offline approvals. A confirmed spend represents a committed sale,
 not a payment or posted accounting invoice. Native accounting invoices,
 credit notes, direct sales without family checkout, website/POS flows and
 third-party modules still need explicit integration/security review.
-Draft cancellation is permitted; the draft never consumes a cap. Native cancellation of an eligible confirmed service order restores the original commitment in the same transaction, preserving the spend row and release audit. Invoiced orders, goods, deliveries and payment transactions remain blocked from this release path. No automatic credit note handling yet.
+Draft cancellation is permitted; the draft never consumes a cap. Native cancellation of an eligible confirmed service order restores the original commitment in the same transaction, preserving the spend row and release audit. Invoiced orders, goods, deliveries and payment transactions remain blocked from this release path. An accounting administrator can explicitly apply a supported posted credit note to the family cap; see docs/credits.md.
 
 Production use is blocked pending real Odoo installation and tests. Test
 record rules, portal sale access, company isolation, actual pricing/taxes,

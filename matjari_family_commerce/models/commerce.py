@@ -84,7 +84,7 @@ class FamilyGrant(models.Model):
         rows = self.env["matjari.family.spend"].sudo().search([
             ("grant_id", "=", self.id), ("state", "in", ["reserved", "posted"])]
             + period_domain(period, now or self.env.cr.now()))
-        return self.currency_id.round(sum(rows.mapped("amount")))
+        return self.currency_id.round(sum(row.amount - row.refunded_amount for row in rows))
 
     @api.model
     def _set_periodic_limits(self, grant_id, limits):
@@ -227,6 +227,8 @@ class FamilyGrant(models.Model):
         rows = self.env["matjari.family.spend"].sudo().search(domain, limit=51, order="id desc")
         return {"rows": [{"id": r.id, "reference": r.reference, "amount": r.amount,
                           "currency": r.currency_id.name, "state": r.state,
+                          "refunded_amount": r.refunded_amount,
+                          "net_amount": r.currency_id.round(r.amount - r.refunded_amount),
                           "created_at": str(r.create_date), "settled_at": str(r.settled_at or ""),
                           "released_at": str(r.released_at or ""),
                           "products": [{"id": p.id, "name": p.display_name} for p in r.product_ids]}
@@ -291,6 +293,26 @@ class FamilyGrant(models.Model):
                 raise ValidationError(_("Shared family spending limit exceeded."))
             check_periods(budget, amount)
 
+    def _record_native_credit(self, reference, cumulative_amount, document_reference):
+        """Trusted adapter sets the proven cumulative native credit total."""
+        self.ensure_one()
+        grant = self.sudo()
+        grant.member_id.family_id._lock()
+        spend = grant.env["matjari.family.spend"].sudo().search([
+            ("grant_id", "=", grant.id), ("reference", "=", reference)], limit=1)
+        if not spend or spend.state != "posted":
+            raise ValidationError(_("Committed purchase required."))
+        amount = amount_value(cumulative_amount, grant.currency_id)
+        rounding = grant.currency_id.rounding
+        if (float_compare(amount, spend.amount, precision_rounding=rounding) > 0
+                or float_compare(amount, spend.refunded_amount, precision_rounding=rounding) < 0):
+            raise ValidationError(_("Invalid cumulative credit."))
+        if amount != spend.refunded_amount:
+            spend.write({"refunded_amount": amount})
+            grant._log(self.env.user, "native_credit",
+                       {"reference": reference, "document": document_reference, "credited_total": amount})
+        return spend
+
     def _release_cancelled_commitment(self, reference):
         """Private adapter hook, only after a native cancellation is proven."""
         self.ensure_one()
@@ -340,6 +362,8 @@ class FamilySpend(models.Model):
     currency_id = fields.Many2one("res.currency", related="grant_id.currency_id", store=True)
     reference = fields.Char(required=True)
     amount = fields.Monetary(required=True)
+    refunded_amount = fields.Monetary(default=0, readonly=True, copy=False)
+    _refund_bounds = models.Constraint("CHECK(refunded_amount >= 0 AND refunded_amount <= amount)", "Invalid credited amount.")
     product_ids = fields.Many2many("product.product")
     state = fields.Selection([("reserved", "Reserved"), ("posted", "Posted"), ("released", "Released")], default="reserved", required=True)
     settled_at = fields.Datetime()

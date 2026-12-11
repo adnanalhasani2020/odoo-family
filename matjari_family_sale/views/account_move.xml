@@ -1,0 +1,17 @@
+<odoo>
+    <record id="family_credit_move_form" model="ir.ui.view">
+        <field name="name">account.move.form.matjari.family.credit</field>
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="account.view_move_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//form/header" position="inside">
+                <field name="family_credit_candidate" invisible="1" groups="account.group_account_manager"/>
+                <field name="family_credit_spend_id" invisible="1" groups="account.group_account_manager"/>
+                <button name="action_family_apply_credit" type="object" string="Restore family cap"
+                    groups="account.group_account_manager"
+                    invisible="not family_credit_candidate or family_credit_spend_id"
+                    confirm="Apply this posted credit note to the family spending limit? Applied accounting documents cannot be reset or edited by this addon."/>
+            </xpath>
+        </field>
+    </record>
+</odoo>
