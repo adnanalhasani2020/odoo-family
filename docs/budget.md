@@ -15,3 +15,18 @@ disables the cap; existing history remains. The budget is company-currency
 only and not a platform-wide, multi-currency or periodic budget.
 
 Runtime transaction/concurrency and access tests are required before use.
+
+## Optional periodic caps
+
+Both individual grants and enabled shared budgets support simultaneous daily,
+weekly and monthly limits. Every applicable cap must pass; the existing cumulative
+cap still applies. Zero stored value means disabled. API accepts positive values
+or null, not zero; omitted keys remain unchanged. The owner can configure caps,
+not the member. Disabling a shared budget disables all of its checks until re-enabled.
+
+Calendar boundaries are UTC midnight, Monday-to-Monday, first-of-month to
+first-of-next-month. The reservation creation timestamp determines the period,
+including for commitments settled later; existing unsettled reservations still
+count in the cumulative cap. Released commitments no longer count. All calculations
+read the same existing spend rows, without scheduled resets, balance copies or new
+ledger tables. Real transaction boundary and concurrent purchase tests remain required.

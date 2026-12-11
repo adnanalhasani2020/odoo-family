@@ -14,3 +14,4 @@ jobs:
         with:
           python-version: '3.12'
       - run: python3 checks/check_addons.py
+      - run: python3 checks/test_periods.py

@@ -4,6 +4,8 @@ from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tools import float_compare
 
+from .limits import period_domain, period_values, period_summary, check_periods
+
 
 def amount_value(value, currency):
     if type(value) not in (int, float) or not 0 < value <= 1e12 or not math.isfinite(value):
@@ -58,6 +60,9 @@ class FamilyGrant(models.Model):
     starts_at = fields.Datetime(required=True)
     ends_at = fields.Datetime(required=True)
     limit_amount = fields.Monetary(required=True)
+    daily_limit = fields.Monetary(default=0)
+    weekly_limit = fields.Monetary(default=0)
+    monthly_limit = fields.Monetary(default=0)
     mode = fields.Selection([("all", "All"), ("allow", "Only selected"), ("deny", "Except selected")], required=True)
     product_ids = fields.Many2many("product.product", string="Selected products")
     revoked = fields.Boolean(default=False)
@@ -74,11 +79,26 @@ class FamilyGrant(models.Model):
             raise ValidationError(_("Product not available."))
         return products
 
-    def _used(self):
+    def _used(self, period=None, now=None):
         self.ensure_one()
         rows = self.env["matjari.family.spend"].sudo().search([
-            ("grant_id", "=", self.id), ("state", "in", ["reserved", "posted"])])
+            ("grant_id", "=", self.id), ("state", "in", ["reserved", "posted"])]
+            + period_domain(period, now or self.env.cr.now()))
         return self.currency_id.round(sum(rows.mapped("amount")))
+
+    @api.model
+    def _set_periodic_limits(self, grant_id, limits):
+        actor = self.env["matjari.family"]._actor()
+        grant = self.sudo().search([("id", "=", grant_id),
+            ("member_id.family_id.owner_id", "=", actor.id)], limit=1)
+        if not grant:
+            raise AccessError(_("Permission not available."))
+        grant.member_id.family_id._lock()
+        grant.invalidate_recordset()
+        vals = period_values(grant, limits, amount_value)
+        grant._log(actor, "periodic_limits", vals)
+        grant.write(vals)
+        return period_summary(grant)
 
     @api.model
     def _scopes(self, family_id):
@@ -158,7 +178,8 @@ class FamilyGrant(models.Model):
             "grant_id": self.id, "actor_id": actor.id, "event": event,
             "details": json.dumps({"before": {"limit": self.limit_amount, "mode": self.mode,
                 "products": self.product_ids.ids, "start": str(self.starts_at), "end": str(self.ends_at),
-                "revoked": self.revoked}, "change": values or {}}, default=str),
+                "revoked": self.revoked, "daily_limit": self.daily_limit,
+                "weekly_limit": self.weekly_limit, "monthly_limit": self.monthly_limit}, "change": values or {}}, default=str),
         })
 
     @api.model
@@ -188,6 +209,7 @@ class FamilyGrant(models.Model):
                 raise AccessError(_("Family not available."))
         return [{"id": g.id, "membership_id": g.member_id.id, "merchant": g.company_id.name,
                  "currency": g.currency_id.name, "limit": g.limit_amount, "used": g._used(),
+                 "periods": period_summary(g), "period_timezone": "UTC",
                  "starts_at": str(g.starts_at), "ends_at": str(g.ends_at), "mode": g.mode,
                  "products": g.product_ids.ids, "revoked": g.revoked, "merchant_approved": g.scope_id.approved}
                 for g in self.sudo().search(domain)]
@@ -247,9 +269,14 @@ class FamilyGrant(models.Model):
             raise ValidationError(_("Checkout reference already used."))
         if float_compare(grant._used() + amount, grant.limit_amount, precision_rounding=grant.currency_id.rounding) > 0:
             raise ValidationError(_("Spending limit exceeded."))
+        grant._check_periodic_caps(amount)
         grant._check_shared_cap(amount)
         return spend.create({"grant_id": grant.id, "reference": reference, "amount": amount,
                              "product_ids": [(6, 0, list(selected))]})
+
+    def _check_periodic_caps(self, amount):
+        self.ensure_one()
+        check_periods(self, amount)
 
     def _check_shared_cap(self, amount):
         self.ensure_one()
@@ -262,6 +289,7 @@ class FamilyGrant(models.Model):
             if float_compare(budget._used() + amount, budget.limit_amount,
                              precision_rounding=budget.currency_id.rounding) > 0:
                 raise ValidationError(_("Shared family spending limit exceeded."))
+            check_periods(budget, amount)
 
     def _release_cancelled_commitment(self, reference):
         """Private adapter hook, only after a native cancellation is proven."""

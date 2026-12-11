@@ -37,3 +37,12 @@ class FamilyCommerceAPI(http.Controller):
     @http.route("/family/v1/commerce/budget/set", type="jsonrpc", auth="user", methods=["POST"])
     def set_budget(self, family_id, scope_id, limit):
         return request.env["matjari.family.budget"]._set_budget(record_id(family_id), record_id(scope_id), limit)
+
+    @http.route("/family/v1/commerce/grant/periods", type="jsonrpc", auth="user", methods=["POST"])
+    def grant_periods(self, grant_id, limits):
+        return request.env["matjari.family.grant"]._set_periodic_limits(record_id(grant_id), limits)
+
+    @http.route("/family/v1/commerce/budget/periods", type="jsonrpc", auth="user", methods=["POST"])
+    def budget_periods(self, family_id, scope_id, limits):
+        return request.env["matjari.family.budget"]._set_periodic_limits(
+            record_id(family_id), record_id(scope_id), limits)

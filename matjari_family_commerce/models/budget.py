@@ -3,6 +3,7 @@ from odoo.exceptions import AccessError, ValidationError
 from odoo.tools import float_compare
 
 from .commerce import amount_value
+from .limits import period_domain, period_values, period_summary
 
 
 class FamilyBudget(models.Model):
@@ -15,15 +16,19 @@ class FamilyBudget(models.Model):
     company_id = fields.Many2one("res.company", related="scope_id.company_id", store=True)
     currency_id = fields.Many2one("res.currency", required=True, ondelete="restrict")
     limit_amount = fields.Monetary(required=True, tracking=True)
+    daily_limit = fields.Monetary(default=0, tracking=True)
+    weekly_limit = fields.Monetary(default=0, tracking=True)
+    monthly_limit = fields.Monetary(default=0, tracking=True)
     enabled = fields.Boolean(default=True, tracking=True)
     _unique_budget = models.Constraint("UNIQUE(family_id, scope_id)", "Family merchant budget already exists.")
 
-    def _used(self):
+    def _used(self, period=None, now=None):
         self.ensure_one()
         rows = self.env["matjari.family.spend"].sudo().search([
             ("grant_id.member_id.family_id", "=", self.family_id.id),
             ("grant_id.scope_id", "=", self.scope_id.id),
-            ("state", "in", ["reserved", "posted"])])
+            ("state", "in", ["reserved", "posted"])]
+            + period_domain(period, now or self.env.cr.now()))
         if any(row.currency_id != self.currency_id for row in rows):
             raise ValidationError(_("Historical commitments use another currency."))
         return self.currency_id.round(sum(rows.mapped("amount")))
@@ -42,7 +47,20 @@ class FamilyBudget(models.Model):
         used = self._used()
         return {"id": self.id, "enabled": self.enabled, "limit": self.limit_amount,
                 "currency": self.currency_id.name, "used": used,
+                "periods": period_summary(self), "period_timezone": "UTC",
                 "remaining": self.currency_id.round(max(0, self.limit_amount - used)) if self.enabled else None}
+
+    @api.model
+    def _set_periodic_limits(self, family_id, scope_id, limits):
+        family, scope = self._owned_scope(family_id, scope_id)
+        family._lock()
+        scope._lock()
+        budget = self.sudo().search([("family_id", "=", family.id),
+            ("scope_id", "=", scope.id)], limit=1)
+        if not budget or not budget.enabled or not scope.approved:
+            raise ValidationError(_("Enable an approved shared budget first."))
+        budget.write(period_values(budget, limits, amount_value))
+        return budget._summary()
 
     @api.model
     def _get_budget(self, family_id, scope_id):

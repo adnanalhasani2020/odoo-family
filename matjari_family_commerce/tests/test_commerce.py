@@ -69,7 +69,17 @@ class TestCommerce(TransactionCase):
         budget.with_user(owner)._set_budget(fid, scope.id, 100)
         with self.assertRaises(AccessError):
             budget.with_user(one)._set_budget(fid, scope.id, None)
+        budget.with_user(owner)._set_periodic_limits(fid, scope.id, {"daily": 80})
+        grant.with_user(owner)._set_periodic_limits(grants[0].id, {"weekly": 70, "monthly": 90})
+        with self.assertRaises(AccessError):
+            grant.with_user(one)._set_periodic_limits(grants[0].id, {"weekly": None})
         grants[0]._reserve(one, self.env.company, p, 60, "shared-1")
+        with self.assertRaises(ValidationError):
+            grants[0]._reserve(one, self.env.company, p, 11, "weekly-over")
+        with self.assertRaises(ValidationError):
+            grants[1]._reserve(two, self.env.company, p, 21, "daily-over")
+        self.assertEqual(budget.with_user(owner)._get_budget(fid, scope.id)["periods"]["daily"]["remaining"], 20)
+        budget.with_user(owner)._set_periodic_limits(fid, scope.id, {"daily": None})
         with self.assertRaises(ValidationError):
             grants[1]._reserve(two, self.env.company, p, 41, "shared-2")
         grants[1]._reserve(two, self.env.company, p, 40, "shared-3")
