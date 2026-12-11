@@ -91,3 +91,5 @@ Family lifecycle: /family/v1/rename, /suspend, /archive. Suspension revokes exis
 Purchase rules: `/family/v1/commerce/grant/purchase_rules` (grant_id, schedule, category_mode, category_ids). Schedule maps UTC weekdays 0=Monday through 6=Sunday to ordered [start,end] minute intervals; null disables, omitted weekdays are blocked. Category rule includes native descendants and is combined with the existing product rule (both must permit the purchase). No new category model. See docs/purchase_rules.md.
 
 Optional owner approval for each purchase binds one native order, amount, products and digest. It never raises a cap. See docs/purchase_approval.md.
+
+Family reports: `/family/v1/commerce/report` (family_id, start_date, end_date, optional membership_id/company_id/product_id/before_id). Separate currencies, owner-wide/member-own, gross/credits/net commitments, released and reserved totals, paginated source records. This is not an accounting or cash statement. See docs/reports.md.

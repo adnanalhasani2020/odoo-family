@@ -90,3 +90,12 @@ class FamilyCommerceAPI(http.Controller):
     @http.route("/family/v1/commerce/purchase_approvals/withdraw", type="jsonrpc", auth="user", methods=["POST"])
     def purchase_withdraw(self, request_id):
         return request.env["matjari.family.purchase.approval"]._withdraw_purchase(record_id(request_id))
+
+    @http.route("/family/v1/commerce/report", type="jsonrpc", auth="user", methods=["POST"])
+    def report(self, family_id, start_date, end_date, membership_id=None,
+               company_id=None, product_id=None, before_id=None):
+        def optional(value):
+            return record_id(value) if value is not None else None
+        return request.env["matjari.family.spend"]._family_report(
+            record_id(family_id), start_date, end_date, optional(membership_id),
+            optional(company_id), optional(product_id), optional(before_id))

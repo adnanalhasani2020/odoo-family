@@ -51,6 +51,15 @@ class TestCommerce(TransactionCase):
             ("grant_id", "=", grant.id), ("reference", "=", "order-3")])
         self.assertEqual(spend.amount, 100)
         self.assertEqual(spend.refunded_amount, 100)
+        today = fields.Date.today().isoformat()
+        reports = self.env["matjari.family.spend"]
+        report = reports.with_user(owner)._family_report(fid, today, today)
+        self.assertEqual(report["currencies"][0]["posted_gross"], 100)
+        self.assertEqual(report["currencies"][0]["posted_credit"], 100)
+        self.assertEqual(report["currencies"][0]["posted_net"], 0)
+        self.assertEqual(report["currencies"][0]["released_amount"], 60)
+        self.assertEqual(reports.with_user(buyer)._family_report(fid, today, today)["members"][0]["membership_id"], mid)
+        self.assertFalse(reports.with_user(owner)._family_report(fid, today, today, product_id=blocked.id)["rows"])
         family.with_user(owner)._remove(mid)
         self.assertTrue(grant.revoked)
         with self.assertRaises(AccessError):
