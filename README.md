@@ -1,2 +1,54 @@
-# Odoo Family
-Independent family delegation addons. Development starts with Odoo 20.0. No Odoo core changes.
+# Odoo Family | إدارة الأسرة
+
+Independent Odoo addons. This repository contains no Odoo core, phone verification,
+customer/accounting engine or product catalog. Target: Odoo 20.0 (development, not
+yet installation-tested). Install matjari_phone_identity from the corresponding
+branch of its independent repository before installing matjari_family.
+
+## Modules
+- matjari_family: verified-user family, invitation/acceptance, removal, audit, authenticated API.
+- matjari_family_commerce: merchant-approved scope, product allow/deny lists, validity,
+  cumulative spending cap, reservation/settlement interface. No sale/POS interception yet.
+
+Install by adding this repository and the phone identity repository to addons_path,
+updating the Apps list, and installing the desired module. Use a fresh test database.
+Do not enable delegated real purchases until a merchant checkout adapter is implemented
+and tested. Company = merchant in this initial adapter contract, not a universal store ID.
+All amounts are in merchant company currency. No exchange conversion in this module.
+
+## Identity
+The phone addon is the sole identity authority. Family uses its existing
+matjari.phone.identity model and canonical_phone function. Membership references
+res.users, so a verified number change does not break membership. No OTP or login
+implementation here. Member consent is required. Client contact labels are presentation
+only and are not an identity proof.
+
+## API
+Authenticated Odoo JSON-RPC routes, session user derived server-side:
+- /family/v1/list (no args)
+- /family/v1/create (name)
+- /family/v1/invite (family_id, phone)
+- /family/v1/respond (membership_id, accept: boolean)
+- /family/v1/remove (membership_id)
+- /family/v1/commerce/scopes (family_id)
+- /family/v1/commerce/grants (family_id)
+- /family/v1/commerce/grant (membership_id, scope_id, starts_at, ends_at, limit, mode, product_ids)
+- /family/v1/commerce/revoke (grant_id)
+
+Dates UTC, Odoo datetime format. Grant mode all/allow/deny. Amount limit > 0.
+No portal ACL for underlying models: routes use narrowly scoped private services.
+Commerce scopes are manually approved by Settings administrators for their allowed
+companies as an initial integration boundary, not auto-discovered merchant accounts.
+Product IDs must be active/saleable and either shared or in the merchant company.
+
+## Checkout contract (server-side only)
+See docs/checkout.md. No direct client endpoint accepts a spend amount.
+The checkout adapter must calculate totals/products from real merchant documents,
+verify the authenticated buyer and merchant, reserve in the same transaction,
+and bind the reservation to the actual native order. Until that adapter exists,
+this addon must not be advertised as enforcing all purchasing channels.
+
+## Version policy
+main is the initial 20.0 development line. Port in separate branches after actual
+installation/security tests for each Odoo release. No SQLite. No edits to Odoo core.
+LGPL-3.0-or-later for newly written addon code.

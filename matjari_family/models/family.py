@@ -1,0 +1,150 @@
+from odoo import api, fields, models, _
+from odoo.exceptions import AccessError, ValidationError
+from odoo.addons.matjari_phone_identity.phone import canonical_phone
+
+
+class Family(models.Model):
+    _name = "matjari.family"
+    _description = "Family"
+    _order = "id desc"
+
+    name = fields.Char(required=True)
+    owner_id = fields.Many2one("res.users", required=True, ondelete="restrict", index=True)
+    member_ids = fields.One2many("matjari.family.member", "family_id")
+
+    @api.model
+    def _actor(self):
+        actor = self.env.user
+        if not actor.active or actor._is_public() or not self.env["matjari.phone.identity"].sudo().search_count([("user_id", "=", actor.id)]):
+            raise AccessError(_("Verified platform account required."))
+        return actor
+
+    @api.model
+    def _owned(self, family_id):
+        actor = self._actor()
+        family = self.sudo().search([("id", "=", family_id), ("owner_id", "=", actor.id)], limit=1)
+        if not family:
+            raise AccessError(_("Family not available."))
+        return family
+
+    def _lock(self):
+        self.ensure_one()
+        self.env.cr.execute("SELECT id FROM matjari_family WHERE id = %s FOR UPDATE", [self.id])
+        self.invalidate_recordset()
+
+    def _audit(self, actor, event, member=None):
+        self.ensure_one()
+        self.env["matjari.family.audit"].sudo().create({
+            "family_id": self.id, "actor_id": actor.id, "event": event,
+            "member_id": member.id if member else False,
+        })
+
+    @api.model
+    def _create_family(self, name):
+        actor = self._actor()
+        if not isinstance(name, str) or not name.strip() or len(name) > 120:
+            raise ValidationError(_("Enter a family name."))
+        family = self.sudo().create({"name": name.strip(), "owner_id": actor.id})
+        family._audit(actor, "create")
+        return family.id
+
+    @api.model
+    def _invite(self, family_id, phone):
+        actor = self._actor()
+        family = self._owned(family_id)
+        family._lock()
+        try:
+            number = canonical_phone(phone)
+        except ValueError:
+            raise ValidationError(_("Enter an international phone number."))
+        identity = self.env["matjari.phone.identity"].sudo().search([
+            ("number", "=", number), ("user_id.active", "=", True)], limit=1)
+        if not identity or identity.user_id.id == actor.id:
+            raise ValidationError(_("No eligible registered account."))
+        members = self.env["matjari.family.member"].sudo()
+        member = members.search([("family_id", "=", family.id), ("user_id", "=", identity.user_id.id)], limit=1)
+        if member and member.state in ("pending", "active"):
+            return member.id
+        if members.search_count([("family_id", "=", family.id), ("state", "in", ["pending", "active"])]) >= 50:
+            raise ValidationError(_("Family member limit reached."))
+        if member:
+            member.write({"state": "pending"})
+        else:
+            member = members.create({"family_id": family.id, "user_id": identity.user_id.id})
+        family._audit(actor, "invite", member)
+        return member.id
+
+    @api.model
+    def _respond(self, membership_id, accept):
+        actor = self._actor()
+        if type(accept) is not bool:
+            raise ValidationError(_("Expected a boolean response."))
+        member = self.env["matjari.family.member"].sudo().search([
+            ("id", "=", membership_id), ("user_id", "=", actor.id)], limit=1)
+        if not member:
+            raise AccessError(_("Invitation not available."))
+        family = member.family_id
+        family._lock()
+        member.invalidate_recordset()
+        if member.state != "pending":
+            raise ValidationError(_("Invitation is no longer pending."))
+        member.write({"state": "active" if accept else "declined"})
+        family._audit(actor, "accept" if accept else "decline", member)
+        return True
+
+    @api.model
+    def _remove(self, membership_id):
+        actor = self._actor()
+        member = self.env["matjari.family.member"].sudo().browse(membership_id).exists()
+        if not member or actor.id not in (member.user_id.id, member.family_id.owner_id.id):
+            raise AccessError(_("Membership not available."))
+        family = member.family_id
+        family._lock()
+        member.invalidate_recordset()
+        if member.state in ("pending", "active"):
+            member._before_family_removal()
+            member.write({"state": "removed"})
+            family._audit(actor, "remove", member)
+        return True
+
+    @api.model
+    def _list_for_actor(self):
+        actor = self._actor()
+        families = self.sudo().search([("owner_id", "=", actor.id)])
+        memberships = self.env["matjari.family.member"].sudo().search([
+            ("user_id", "=", actor.id), ("state", "in", ["pending", "active"])])
+        return {
+            "owned": [{"id": f.id, "name": f.name, "members": [
+                {"id": m.id, "name": m.user_id.name, "state": m.state}
+                for m in f.member_ids]} for f in families],
+            "memberships": [{"id": m.id, "family_id": m.family_id.id,
+                "family": m.family_id.name, "owner": m.family_id.owner_id.name,
+                "state": m.state} for m in memberships],
+        }
+
+
+class Member(models.Model):
+    _name = "matjari.family.member"
+    _description = "Family membership"
+
+    family_id = fields.Many2one("matjari.family", required=True, ondelete="restrict", index=True)
+    user_id = fields.Many2one("res.users", required=True, ondelete="restrict", index=True)
+    state = fields.Selection([("pending", "Pending"), ("active", "Active"),
+        ("declined", "Declined"), ("removed", "Removed")], default="pending", required=True)
+    _unique_member = models.Constraint("UNIQUE(family_id, user_id)", "Membership already exists.")
+
+    def _before_family_removal(self):
+        """Extension point for revoking dependent permissions."""
+        return None
+
+
+class Audit(models.Model):
+    _name = "matjari.family.audit"
+    _description = "Family audit"
+    _order = "id desc"
+
+    family_id = fields.Many2one("matjari.family", required=True, ondelete="restrict", index=True)
+    actor_id = fields.Many2one("res.users", required=True, ondelete="restrict")
+    member_id = fields.Many2one("matjari.family.member", ondelete="restrict")
+    event = fields.Selection([("create", "Create"), ("invite", "Invite"),
+        ("accept", "Accept"), ("decline", "Decline"), ("remove", "Remove")], required=True)
