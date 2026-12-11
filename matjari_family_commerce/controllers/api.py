@@ -1,0 +1,26 @@
+from odoo import http
+from odoo.http import request
+from odoo.addons.matjari_family.controllers.api import record_id
+
+
+class FamilyCommerceAPI(http.Controller):
+    @http.route("/family/v1/commerce/scopes", type="jsonrpc", auth="user", methods=["POST"])
+    def scopes(self, family_id):
+        return request.env["matjari.family.grant"]._scopes(record_id(family_id))
+
+    @http.route("/family/v1/commerce/catalog", type="jsonrpc", auth="user", methods=["POST"])
+    def catalog(self, family_id, scope_id, query="", offset=0):
+        return request.env["matjari.family.grant"]._catalog(record_id(family_id), record_id(scope_id), query, offset)
+
+    @http.route("/family/v1/commerce/grants", type="jsonrpc", auth="user", methods=["POST"])
+    def grants(self, family_id):
+        return request.env["matjari.family.grant"]._list_grants(record_id(family_id))
+
+    @http.route("/family/v1/commerce/grant", type="jsonrpc", auth="user", methods=["POST"])
+    def grant(self, membership_id, scope_id, starts_at, ends_at, limit, mode, product_ids):
+        return {"id": request.env["matjari.family.grant"]._configure(record_id(membership_id),
+            record_id(scope_id), starts_at, ends_at, limit, mode, product_ids)}
+
+    @http.route("/family/v1/commerce/revoke", type="jsonrpc", auth="user", methods=["POST"])
+    def revoke(self, grant_id):
+        return request.env["matjari.family.grant"]._revoke(record_id(grant_id))

@@ -1,0 +1,5 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+scope_admin,scope.admin,model_matjari_family_merchant_scope,base.group_system,1,1,1,0
+grant_admin,grant.admin,model_matjari_family_grant,base.group_system,1,0,0,0
+spend_admin,spend.admin,model_matjari_family_spend,base.group_system,1,0,0,0
+grant_audit_admin,grant.audit.admin,model_matjari_family_grant_audit,base.group_system,1,0,0,0
