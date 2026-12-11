@@ -137,3 +137,33 @@ class TestFamilyPosCheckout(CommonPosTest):
         with self.assertRaises(ValidationError):
             order.action_family_pos_refresh_challenge()
         self.assertEqual(grant._used(), 0)
+
+    def test_full_native_service_refund(self):
+        owner, buyer, grant, order = self._fixture()
+        info = order.action_family_pos_prepare(grant.id)
+        member = self.env["pos.order"].with_user(buyer)
+        preview = member._family_pos_consent(order.id, info["code"])
+        member._family_pos_consent(order.id, info["code"], preview["digest"])
+        order.action_family_pos_finalize()
+        total = order.amount_total
+        self.assertEqual(grant._used(), total)
+        with self.assertRaises(AccessError):
+            order.with_user(buyer).action_family_pos_full_refund()
+        result = order.action_family_pos_full_refund()
+        refund = self.env["pos.order"].browse(result["id"])
+        self.assertEqual(refund.family_pos_refund_of_id, order)
+        self.assertEqual(order.family_pos_refund_id, refund)
+        self.assertEqual(refund.amount_total, -total)
+        self.assertEqual(refund.account_move.state, "posted")
+        self.assertEqual(refund.account_move.move_type, "out_refund")
+        self.assertEqual(refund.account_move.reversed_entry_id, order.account_move)
+        self.assertEqual(grant._used(), 0)
+        self.assertEqual(order.action_family_pos_full_refund(), result)
+        with self.assertRaises(ValidationError):
+            refund.action_family_pos_full_refund()
+        with self.assertRaises(UserError):
+            refund.account_move.button_draft()
+        self.assertEqual(order.account_move.state, "posted")
+        states = {row["id"]: row["state"] for row in member._family_pos_history()["rows"]}
+        self.assertEqual(states[order.id], "refunded")
+        self.assertEqual(states[refund.id], "refund_committed")

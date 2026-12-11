@@ -2,6 +2,8 @@
 from odoo import api, models, _
 from odoo.exceptions import UserError
 
+from .checkout import _REFUND_TOKEN
+
 MOVE_FIELDS = {"state", "move_type", "company_id", "currency_id", "partner_id",
                "invoice_line_ids", "line_ids", "amount_total", "amount_untaxed",
                "amount_tax", "journal_id", "date", "invoice_date", "reversed_entry_id",
@@ -44,7 +46,10 @@ class AccountMove(models.Model):
         return super()._reverse_moves(default_values_list, cancel)
 
     def _post(self, soft=True):
-        self.sudo().reversed_entry_id._family_pos_invoice_guard()
+        original = self.sudo().reversed_entry_id
+        if not (self.env.context.get("_family_pos_refund_token") is _REFUND_TOKEN
+                and original.pos_order_ids.ids == [self.env.context.get("_family_pos_refund_original")]):
+            original._family_pos_invoice_guard()
         return super()._post(soft=soft)
 
     @api.ondelete(at_uninstall=False)

@@ -10,8 +10,10 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools import float_compare
 
 _TOKEN = object()
+_REFUND_TOKEN = object()
 LINK_FIELDS = {"family_pos_grant_id", "family_pos_buyer_id", "family_pos_secret",
-               "family_pos_digest", "family_pos_expires", "family_pos_status", "family_pos_revision"}
+               "family_pos_digest", "family_pos_expires", "family_pos_status", "family_pos_revision",
+               "family_pos_refund_id", "family_pos_refund_of_id"}
 ORDER_FIELDS = {"state", "partner_id", "company_id", "session_id", "config_id", "currency_id",
                 "pricelist_id", "fiscal_position_id", "lines", "payment_ids", "amount_total",
                 "amount_tax", "amount_paid", "amount_return", "amount_difference", "date_order",
@@ -34,6 +36,10 @@ class PosOrder(models.Model):
         ("committed", "Committed"), ("declined", "Declined"), ("cancelled", "Cancelled")], readonly=True, copy=False,
         groups="point_of_sale.group_pos_manager")
     family_pos_revision = fields.Integer(default=0, readonly=True, copy=False)
+    family_pos_refund_id = fields.Many2one("pos.order", readonly=True, copy=False, ondelete="restrict",
+        groups="point_of_sale.group_pos_manager")
+    family_pos_refund_of_id = fields.Many2one("pos.order", readonly=True, copy=False, ondelete="restrict",
+        groups="point_of_sale.group_pos_manager")
 
     def _family_pos_lock(self):
         for order in self.sudo().sorted("id"):
@@ -227,7 +233,13 @@ class PosOrder(models.Model):
             state = order.family_pos_status
             if state in ("pending", "accepted") and order.family_pos_expires <= now:
                 state = "expired"
+            if order.family_pos_refund_of_id:
+                state = "refund_committed"
+            elif order.family_pos_refund_id:
+                state = "refunded"
             rows.append({"id": order.id, "state": state, "merchant": order.company_id.name,
+                         "refund_order_id": order.family_pos_refund_id.id or None,
+                         "original_order_id": order.family_pos_refund_of_id.id or None,
                          "currency": order.currency_id.name, "amount": order.amount_total,
                          "created_at": str(order.create_date),
                          "expires_at": str(order.family_pos_expires or ""),
@@ -243,6 +255,93 @@ class PosOrder(models.Model):
         if self.sudo().filtered("family_pos_status"):
             raise UserError(_("Family POS refunds require the dedicated correction workflow."))
         return super()._refund()
+
+    def action_family_pos_full_refund(self):
+        """Atomically reverse an entire committed on-account service purchase.
+
+        No client amount, product list, cash reimbursement, or new ledger.
+        Requires both merchant POS and accounting authority.
+        """
+        self.ensure_one()
+        self._family_pos_manager()
+        if self.env.uid != SUPERUSER_ID and not self.env.user.has_group("account.group_account_manager"):
+            raise AccessError(_("An authorized accounting manager is required."))
+        order = self.sudo().with_context({})
+        order._family_pos_lock()
+        if order.family_pos_refund_of_id:
+            raise ValidationError(_("A family refund cannot itself be refunded."))
+        if order.family_pos_refund_id:
+            refund = order.family_pos_refund_id
+            if refund.family_pos_refund_of_id != order or refund.account_move.state != "posted":
+                raise ValidationError(_("Existing refund requires accounting review."))
+            return {"id": refund.id, "invoice_id": refund.account_move.id, "state": "refunded"}
+        grant = order.family_pos_grant_id
+        if order.family_pos_status != "committed" or not grant or order.state not in ("paid", "done"):
+            raise ValidationError(_("Committed family POS purchase required."))
+        grant.member_id.family_id._lock()
+        grant.scope_id._lock()
+        invoice = order.account_move
+        session = order.config_id.current_session_id
+        method = order.payment_ids.payment_method_id
+        rounding = order.currency_id.rounding
+        if (not invoice or invoice.state != "posted" or invoice.move_type != "out_invoice"
+                or invoice.pos_order_ids != order or invoice.company_id != order.company_id
+                or invoice.currency_id != order.currency_id or order.currency_id != grant.currency_id
+                or not session or session.state != "opened" or session.company_id != order.company_id
+                or len(order.payment_ids) != 1 or method.type != "pay_later"
+                or method not in order.config_id.payment_method_ids
+                or order.config_id.cash_rounding or order.is_tipped or order.is_refund
+                or not order.lines or any(l.product_id.type != "service" or l.qty <= 0 for l in order.lines)
+                or invoice.reversal_move_ids.filtered(lambda m: m.state != "cancel")
+                or order.lines.refund_orderline_ids
+                or float_compare(invoice.amount_total, order.amount_total, precision_rounding=rounding)
+                or float_compare(order.payment_ids.amount, order.amount_total, precision_rounding=rounding)):
+            raise ValidationError(_("Unsupported or already corrected family POS purchase."))
+        spend = self.env["matjari.family.spend"].sudo().search([
+            ("grant_id", "=", grant.id), ("reference", "=", order._family_pos_reference()),
+            ("state", "=", "posted")], limit=1)
+        if (not spend or spend.refunded_amount or spend.amount <= 0
+                or float_compare(spend.amount, invoice.amount_total, precision_rounding=rounding)):
+            raise ValidationError(_("Original family commitment does not match the invoice."))
+        working = order.with_context(_family_pos_token=_TOKEN, _family_pos_refund_token=_REFUND_TOKEN,
+            _family_pos_refund_original=order.id, allowed_company_ids=[order.company_id.id],
+            generate_pdf=False).with_company(order.company_id)
+        refund = super(PosOrder, working)._refund()
+        if (len(refund) != 1 or refund.state != "draft" or refund.payment_ids
+                or refund.partner_id != order.partner_id or refund.company_id != order.company_id
+                or refund.currency_id != order.currency_id or refund.session_id != session
+                or not refund.is_refund or len(refund.lines) != len(order.lines)
+                or refund.lines.refunded_orderline_id != order.lines):
+            raise ValidationError(_("Native refund does not match the original order."))
+        for line in refund.lines:
+            original = line.refunded_orderline_id
+            if (line.product_id != original.product_id or line.price_unit != original.price_unit
+                    or line.discount != original.discount or line.tax_ids != original.tax_ids
+                    or float_compare(line.qty, -original.qty, precision_digits=6)):
+                raise ValidationError(_("Native refund lines do not match the original purchase."))
+        refund._compute_prices()
+        if float_compare(refund.amount_total, -spend.amount, precision_rounding=rounding):
+            raise ValidationError(_("Refund amount does not match the family commitment."))
+        refund.write({"to_invoice": True})
+        refund.add_payment({"pos_order_id": refund.id, "payment_method_id": method.id,
+                            "amount": -spend.amount})
+        refund._process_saved_order(False)
+        note = refund.account_move
+        if (refund.state not in ("paid", "done") or not note or note.state != "posted"
+                or note.move_type != "out_refund" or note.reversed_entry_id != invoice
+                or note.partner_id != invoice.partner_id or note.company_id != invoice.company_id
+                or note.currency_id != invoice.currency_id or note.pos_order_ids != refund
+                or len(refund.payment_ids) != 1 or refund.payment_ids.payment_method_id != method
+                or float_compare(refund.payment_ids.amount, -spend.amount, precision_rounding=rounding)
+                or float_compare(note.amount_total, spend.amount, precision_rounding=rounding)):
+            raise ValidationError(_("Native POS refund did not produce the expected posted credit."))
+        # Credit only after the native refund and its invoice have been posted.
+        grant._record_native_credit(order._family_pos_reference(), spend.amount, "account.move:%s" % note.id)
+        super(PosOrder, refund).write({"family_pos_grant_id": grant.id,
+            "family_pos_buyer_id": order.family_pos_buyer_id.id, "family_pos_status": "committed",
+            "family_pos_refund_of_id": order.id})
+        super(PosOrder, order).write({"family_pos_refund_id": refund.id})
+        return {"id": refund.id, "invoice_id": note.id, "state": "refunded"}
 
     def action_family_pos_finalize(self):
         self.ensure_one()
@@ -333,7 +432,9 @@ class PosOrderLine(models.Model):
     def _family_guard_refund_sources(self, sources):
         orders = sources.sudo().order_id
         orders._family_pos_lock()
-        if orders.filtered("family_pos_status"):
+        linked = orders.filtered("family_pos_status")
+        if (linked and not (self.env.context.get("_family_pos_refund_token") is _REFUND_TOKEN
+                and linked.ids == [self.env.context.get("_family_pos_refund_original")])):
             raise UserError(_("Refunding a family POS order requires the dedicated correction workflow."))
 
     @api.model_create_multi
