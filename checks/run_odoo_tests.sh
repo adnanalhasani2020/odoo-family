@@ -11,8 +11,8 @@ PROFILE="${1:-full}"
 case "$PROFILE" in
   core) MODULES=matjari_phone_identity,matjari_family,matjari_family_commerce
         TAGS=/matjari_family,/matjari_family_commerce ;;
-  full) MODULES=matjari_phone_identity,matjari_family,matjari_family_commerce,matjari_family_sale,matjari_family_stock,matjari_family_pos
-        TAGS=/matjari_family,/matjari_family_commerce,/matjari_family_sale,/matjari_family_stock,/matjari_family_pos ;;
+  full) MODULES=matjari_phone_identity,matjari_family,matjari_family_commerce,matjari_family_sale,matjari_family_stock,matjari_family_pos,matjari_family_pos_stock
+        TAGS=/matjari_family,/matjari_family_commerce,/matjari_family_sale,/matjari_family_stock,/matjari_family_pos,/matjari_family_pos_stock ;;
   *) echo "Usage: $0 [core|full]" >&2; exit 2 ;;
 esac
 ODOO_ROOT="$(cd "$ODOO_ROOT" && pwd)"
