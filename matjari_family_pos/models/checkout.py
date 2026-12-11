@@ -384,8 +384,21 @@ class PosOrder(models.Model):
                 line.write({"qty": -requested[original.id]})
                 line._onchange_amount_line_all()
         refund._compute_prices()
+        # Partial credits must preserve the original tax-inclusive line value.
+        # A changed tax configuration or non-proportional rounding fails closed.
+        if selected is not None:
+            for line in refund.lines:
+                source = line.refunded_orderline_id
+                expected = order.currency_id.round(abs(source.price_subtotal_incl) *
+                                                    requested[source.id] / source.qty)
+                if float_compare(abs(line.price_subtotal_incl), expected, precision_rounding=rounding):
+                    raise ValidationError(_("Refund pricing differs from the original tax-inclusive value."))
         amount = order.currency_id.round(-refund.amount_total)
         cumulative = order.currency_id.round(prior_credit + amount)
+        if all(float_compare(requested.get(lid, 0), qty, precision_digits=6) == 0
+               for lid, qty in remaining.items()) and float_compare(cumulative, spend.amount,
+                                                                  precision_rounding=rounding):
+            raise ValidationError(_("Final refund must match the original commitment."))
         if (not math.isfinite(amount) or amount <= 0
                 or float_compare(cumulative, spend.amount, precision_rounding=rounding) > 0
                 or (selected is None and float_compare(amount, spend.amount, precision_rounding=rounding))):
