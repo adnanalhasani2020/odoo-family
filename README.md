@@ -81,3 +81,5 @@ Native merchant discovery: /family/v1/sale/merchant_accounts (family_id, after_c
 POS eligibility: `/family/v1/pos/eligibility` (grant_id, config_id, product_ids). This is a read-only preview, explicitly not a payment authorization, reservation, or offline permission. See docs/pos.md.
 
 Experimental POS service checkout: manager prepares a saved native unpaid draft, member previews and explicitly accepts a short-lived challenge, manager finalizes with native customer account payment and invoice under the existing cap transaction. No offline use or goods/returns support. See docs/pos.md.
+
+Runtime gate: `bash checks/run_odoo_tests.sh core` or `full` on a trusted host with the real Odoo and private phone checkouts. See docs/runtime_tests.md. Public CI does not expose private dependency source or logs.

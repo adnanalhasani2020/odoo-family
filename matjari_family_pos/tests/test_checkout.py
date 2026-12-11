@@ -1,0 +1,74 @@
+from datetime import timedelta
+
+from odoo import fields
+from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tests import tagged
+from odoo.addons.point_of_sale.tests.common import CommonPosTest
+
+
+@tagged("post_install", "-at_install")
+class TestFamilyPosCheckout(CommonPosTest):
+    def _fixture(self):
+        users = self.env["res.users"]
+        owner = users.create({"name": "POS family owner", "login": "pos-family-owner"})
+        buyer = users.create({"name": "POS family buyer", "login": "pos-family-buyer"})
+        identity = self.env["matjari.phone.identity"].sudo()
+        identity._bind(owner, "+967700000061", "sms")
+        identity._bind(buyer, "+967700000062", "sms")
+        config = self.pos_config_usd
+        config.write({"payment_method_ids": [(6, 0, self.credit_payment_method.ids)]})
+        config.open_ui()
+        config.current_session_id.set_opening_control(0, "")
+        company = config.company_id
+        product = self.env["product.product"].create({
+            "name": "Family POS service", "type": "service", "available_in_pos": True,
+            "list_price": 20, "taxes_id": [(5, 0, 0)]})
+        families = self.env["matjari.family"]
+        fid = families.with_user(owner)._create_family("POS family")
+        mid = families.with_user(owner)._invite(fid, "+967700000062")
+        families.with_user(buyer)._respond(mid, True)
+        scope = self.env["matjari.family.merchant.scope"].sudo().with_company(company).create({
+            "company_id": company.id, "sponsor_id": owner.id, "approved": True})
+        now = fields.Datetime.now()
+        gid = self.env["matjari.family.grant"].with_user(owner)._configure(
+            mid, scope.id, str(now - timedelta(hours=1)), str(now + timedelta(days=1)),
+            100, "allow", product.ids)
+        order = self.create_backend_pos_order({
+            "pos_config": config, "order_data": {"partner_id": owner.partner_id.id},
+            "line_data": [{"product_id": product.id, "qty": 2}]})
+        return owner, buyer, self.env["matjari.family.grant"].sudo().browse(gid), order
+
+    def test_consent_and_native_payment(self):
+        owner, buyer, grant, order = self._fixture()
+        info = order.action_family_pos_prepare(grant.id)
+        member = self.env["pos.order"].with_user(buyer)
+        with self.assertRaises(AccessError):
+            self.env["pos.order"].with_user(owner)._family_pos_consent(order.id, info["code"])
+        preview = member._family_pos_consent(order.id, info["code"])
+        self.assertFalse(preview["reserved"])
+        self.assertEqual(grant._used(), 0)
+        with self.assertRaises(ValidationError):
+            order.action_family_pos_finalize()
+        with self.assertRaises(ValidationError):
+            member._family_pos_consent(order.id, info["code"], "wrong")
+        with self.assertRaises(UserError):
+            order.lines.write({"price_unit": 1})
+        member._family_pos_consent(order.id, info["code"], preview["digest"])
+        order.action_family_pos_finalize()
+        self.assertIn(order.state, ("paid", "done"))
+        self.assertEqual(order.account_move.state, "posted")
+        self.assertEqual(order.partner_id, owner.partner_id)
+        self.assertEqual(len(order.payment_ids), 1)
+        self.assertEqual(order.payment_ids.payment_method_id.type, "pay_later")
+        self.assertEqual(grant._used(), order.amount_total)
+        order.action_family_pos_finalize()
+        self.assertEqual(len(order.payment_ids), 1)
+
+    def test_cancel_pending(self):
+        owner, buyer, grant, order = self._fixture()
+        info = order.action_family_pos_prepare(grant.id)
+        order.action_family_pos_abort()
+        self.assertEqual(order.state, "cancel")
+        self.assertEqual(grant._used(), 0)
+        with self.assertRaises(AccessError):
+            self.env["pos.order"].with_user(buyer)._family_pos_consent(order.id, info["code"])

@@ -15,3 +15,5 @@ jobs:
           python-version: '3.12'
       - run: python3 checks/check_addons.py
       - run: python3 checks/test_periods.py
+      - run: bash -n checks/run_odoo_tests.sh
+      - run: python3 checks/test_verify_odoo_log.py
