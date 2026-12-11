@@ -247,23 +247,9 @@ class FamilyGrant(models.Model):
         grant.invalidate_recordset()
         scope = grant.scope_id
         scope._lock()
-        if buyer.id != member.user_id.id or company.id != scope.company_id.id:
-            raise AccessError(_("Wrong buyer or merchant."))
-        if not buyer.active or not member.family_id.owner_id.active or not grant.env["matjari.phone.identity"].sudo().search_count([("user_id", "=", buyer.id)]) or not grant.env["matjari.phone.identity"].sudo().search_count([("user_id", "=", member.family_id.owner_id.id)]):
-            raise AccessError(_("Verified active accounts required."))
-        if grant.currency_id != company.currency_id:
-            raise ValidationError(_("Merchant currency changed."))
+        selected = grant._check_purchase_policy(buyer, company, products)
         amount = amount_value(total, grant.currency_id)
-        selected = set(grant._products(company, products.ids).ids)
-        if not selected:
-            raise ValidationError(_("Empty purchase."))
         spend = grant.env["matjari.family.spend"].sudo()
-        now = fields.Datetime.now()
-        if grant.revoked or member.state != "active" or not scope.approved or not grant.starts_at <= now < grant.ends_at:
-            raise AccessError(_("Purchase permission unavailable."))
-        allowed = set(grant.product_ids.ids)
-        if (grant.mode == "allow" and not selected <= allowed) or (grant.mode == "deny" and selected & allowed):
-            raise AccessError(_("Product not permitted."))
         existing = spend.search([("grant_id", "=", grant.id), ("reference", "=", reference)], limit=1)
         if existing:
             if existing.state == "reserved" and existing.amount == amount and set(existing.product_ids.ids) == selected:
@@ -275,6 +261,29 @@ class FamilyGrant(models.Model):
         grant._check_shared_cap(amount)
         return spend.create({"grant_id": grant.id, "reference": reference, "amount": amount,
                              "product_ids": [(6, 0, list(selected))]})
+
+    def _check_purchase_policy(self, buyer, company, products):
+        """Shared non-mutating policy check; checkout must hold existing locks."""
+        self.ensure_one()
+        grant = self.sudo()
+        member = grant.member_id
+        scope = grant.scope_id
+        if buyer.id != member.user_id.id or company.id != scope.company_id.id:
+            raise AccessError(_("Wrong buyer or merchant."))
+        if not buyer.active or not member.family_id.owner_id.active or not grant.env["matjari.phone.identity"].sudo().search_count([("user_id", "=", buyer.id)]) or not grant.env["matjari.phone.identity"].sudo().search_count([("user_id", "=", member.family_id.owner_id.id)]):
+            raise AccessError(_("Verified active accounts required."))
+        if grant.currency_id != company.currency_id:
+            raise ValidationError(_("Merchant currency changed."))
+        selected = set(grant._products(company, products.ids).ids)
+        if not selected:
+            raise ValidationError(_("Empty purchase."))
+        now = fields.Datetime.now()
+        if grant.revoked or member.state != "active" or not scope.approved or not grant.starts_at <= now < grant.ends_at:
+            raise AccessError(_("Purchase permission unavailable."))
+        allowed = set(grant.product_ids.ids)
+        if (grant.mode == "allow" and not selected <= allowed) or (grant.mode == "deny" and selected & allowed):
+            raise AccessError(_("Product not permitted."))
+        return selected
 
     def _check_periodic_caps(self, amount):
         self.ensure_one()

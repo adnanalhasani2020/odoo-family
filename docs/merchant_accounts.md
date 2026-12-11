@@ -18,7 +18,7 @@ approval and the family grant are separate conditions.
 The API exposes merchant company ID/name/currency, relationship evidence flag,
 approval state and scope ID, not financial amounts, invoices or other customers.
 This supports company-as-merchant in a single Odoo database only; it does not
-discover separate tenant databases, POS-only transactions, legacy accounts
+discover separate tenant databases, POS-only transactions without the optional family POS addon, legacy accounts
 unlinked to the verified contact, or merchants with no native transaction and
 no manually approved scope. A future marketplace adapter can override
 _family_merchant_evidence using its existing authoritative relationship model.

@@ -12,6 +12,7 @@ branch of its independent repository before installing matjari_family.
 
 - matjari_family_sale: native buyer quotation and merchant confirmation; see docs/sale.md.
 - matjari_family_stock: optional native delivery/return evidence adapter; see docs/stock.md.
+- matjari_family_pos: optional POS relationship discovery and authenticated online eligibility preview (no delegated checkout yet); see docs/pos.md.
 
 Install by adding this repository and the phone identity repository to addons_path,
 updating the Apps list, and installing the desired module. Use a fresh test database.
@@ -76,3 +77,5 @@ Limit increases: authenticated /family/v1/commerce/limit_requests (before_id opt
 Credit notes: the sale adapter supports explicitly applying eligible native posted credit notes to family caps, with immutable source links and cumulative credit validation. See docs/credits.md. No separate refund/accounting document is created. Goods credits now require completed physical return evidence through the stock adapter.
 
 Native merchant discovery: /family/v1/sale/merchant_accounts (family_id, after_company_id optional) and /family/v1/sale/merchant_accounts/request (family_id, company_id). Returns existing approvals and evidenced candidates, not credit balances. The existing merchant scope is reused, with approval initially false. See docs/merchant_accounts.md.
+
+POS eligibility: `/family/v1/pos/eligibility` (grant_id, config_id, product_ids). This is a read-only preview, explicitly not a payment authorization, reservation, or offline permission. See docs/pos.md.
