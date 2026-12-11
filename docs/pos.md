@@ -124,3 +124,16 @@ session, closing the refund session, blocking closure while a family draft is
 pending, and competing accepted drafts that together exceed the cap. The latter
 is a sequential contention regression (not a separate-transaction concurrency
 proof). No additional financial or session ledger is introduced.
+
+## Experimental native POS goods adapter
+
+Install the separate optional matjari_family_pos_stock addon with native
+pos_stock. Only untracked inventory products with immediate direct internal
+to customer delivery are supported. Available quantities are checked at
+prepare, consent and finalize. The actual native completed picking and its
+quantities must match before the family commitment settles; pending stock
+operations cause rollback. No goods refunds, tracked items, ship-later,
+consignment or session-end stock processing are supported by this candidate.
+The availability check is not a guarantee against concurrent ordinary POS
+stock sales; native inventory contention and stock evidence mutation require
+additional review before production. Full test profile includes the addon.

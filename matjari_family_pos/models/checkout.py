@@ -70,6 +70,14 @@ class PosOrder(models.Model):
         self.ensure_one()
         return "pos.order:%s" % self.id
 
+    def _family_pos_validate_products(self):
+        if any(l.product_id.type != "service" for l in self.lines):
+            raise ValidationError(_("Install a reviewed family POS stock adapter for goods."))
+
+    def _family_pos_validate_delivery(self):
+        """Optional native stock adapter verifies completion before cap settlement."""
+        return
+
     def _family_pos_check(self, grant):
         self.ensure_one()
         order = self.sudo()
@@ -84,12 +92,13 @@ class PosOrder(models.Model):
             raise ValidationError(_("Unsupported family POS order or session."))
         if not order.lines or len(order.lines) > 100:
             raise ValidationError(_("Invalid POS order lines."))
+        order._family_pos_validate_products()
         for line in order.lines:
-            if (line.product_id.type != "service" or not line.product_id.available_in_pos
+            if (not line.product_id.available_in_pos
                     or line.refunded_orderline_id or not math.isfinite(line.qty) or not 0 < line.qty <= 1000000
                     or not math.isfinite(line.price_unit) or line.price_unit < 0
                     or not math.isfinite(line.discount) or not 0 <= line.discount <= 100):
-                raise ValidationError(_("Only regular positive service lines are supported."))
+                raise ValidationError(_("Only regular positive purchase lines are supported."))
         if order.is_tipped or order.tip_amount:
             raise ValidationError(_("Tips are not supported."))
         grant._check_purchase_policy(grant.member_id.user_id, order.company_id, order.lines.product_id)
@@ -460,6 +469,7 @@ class PosOrder(models.Model):
                 or float_compare(working.amount_total, spend.amount, precision_rounding=order.currency_id.rounding)
                 or float_compare(working.account_move.amount_total, spend.amount, precision_rounding=order.currency_id.rounding)):
             raise ValidationError(_("Native POS finalization did not preserve the approved purchase."))
+        working._family_pos_validate_delivery()
         grant._settle(order._family_pos_reference(), True)
         super(PosOrder, order).write({"family_pos_status": "committed", "family_pos_secret": False})
         return {"id": order.id, "state": working.state}

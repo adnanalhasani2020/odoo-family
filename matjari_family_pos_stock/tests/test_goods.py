@@ -1,0 +1,66 @@
+from datetime import timedelta
+
+from odoo import fields
+from odoo.exceptions import ValidationError
+from odoo.tests import tagged
+from odoo.addons.point_of_sale.tests.common import CommonPosTest
+
+
+@tagged("post_install", "-at_install")
+class TestFamilyPosGoods(CommonPosTest):
+    def test_native_immediate_goods_delivery(self):
+        users = self.env["res.users"]
+        owner = users.create({"name": "Goods sponsor", "login": "family-pos-goods-owner"})
+        buyer = users.create({"name": "Goods buyer", "login": "family-pos-goods-buyer"})
+        identity = self.env["matjari.phone.identity"].sudo()
+        identity._bind(owner, "+967700000181", "sms")
+        identity._bind(buyer, "+967700000182", "sms")
+        config = self.pos_config_usd
+        config.write({"payment_method_ids": [(6, 0, self.credit_payment_method.ids)]})
+        company = config.company_id
+        warehouse = self.env["stock.warehouse"].search([("company_id", "=", company.id)], limit=1)
+        config.picking_type_id = warehouse.pos_type_id
+        config.open_ui()
+        config.current_session_id.set_opening_control(0, "")
+        config.current_session_id.update_stock_at_closing = False
+        source = config.picking_type_id.default_location_src_id
+        product = self.env["product.product"].with_company(company).create({
+            "name": "Family POS goods", "type": "consu", "is_storable": True,
+            "available_in_pos": True, "list_price": 20, "taxes_id": [(5, 0, 0)]})
+        quant = self.env["stock.quant"].with_company(company)
+        quant._update_available_quantity(product, source, 5)
+        family = self.env["matjari.family"]
+        fid = family.with_user(owner)._create_family("POS goods")
+        mid = family.with_user(owner)._invite(fid, "+967700000182")
+        family.with_user(buyer)._respond(mid, True)
+        scope = self.env["matjari.family.merchant.scope"].sudo().with_company(company).create({
+            "company_id": company.id, "sponsor_id": owner.id, "approved": True})
+        now = fields.Datetime.now()
+        gid = self.env["matjari.family.grant"].with_user(owner)._configure(
+            mid, scope.id, str(now - timedelta(hours=1)), str(now + timedelta(days=1)),
+            200, "allow", product.ids)
+        grant = self.env["matjari.family.grant"].sudo().browse(gid)
+        order, _ = self.create_backend_pos_order({
+            "pos_config": config, "order_data": {"partner_id": owner.partner_id.id},
+            "line_data": [{"product_id": product.id, "qty": 2}]})
+        info = order.action_family_pos_prepare(gid)
+        member = self.env["pos.order"].with_user(buyer)
+        preview = member._family_pos_consent(order.id, info["code"])
+        member._family_pos_consent(order.id, info["code"], preview["digest"])
+        self.assertEqual(quant._get_available_quantity(product, source), 5)
+        order.action_family_pos_finalize()
+        self.assertEqual(order.picking_ids.state, "done")
+        self.assertEqual(order.picking_ids.move_ids.quantity, 2)
+        self.assertEqual(quant._get_available_quantity(product, source), 3)
+        self.assertEqual(order.account_move.state, "posted")
+        self.assertEqual(grant._used(), order.amount_total)
+        with self.assertRaises(ValidationError):
+            order.action_family_pos_full_refund()
+        # A second draft cannot be prepared when requested stock is unavailable.
+        second, _ = self.create_backend_pos_order({
+            "pos_config": config, "order_data": {"partner_id": owner.partner_id.id},
+            "line_data": [{"product_id": product.id, "qty": 4}]})
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            second.action_family_pos_prepare(gid)
+        self.assertFalse(second.family_pos_status)
+        self.assertFalse(second.payment_ids)
