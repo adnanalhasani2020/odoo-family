@@ -167,3 +167,36 @@ class TestFamilyPosCheckout(CommonPosTest):
         states = {row["id"]: row["state"] for row in member._family_pos_history()["rows"]}
         self.assertEqual(states[order.id], "refunded")
         self.assertEqual(states[refund.id], "refund_committed")
+
+    def test_partial_native_service_refunds_and_idempotency(self):
+        owner, buyer, grant, order = self._fixture()
+        info = order.action_family_pos_prepare(grant.id)
+        member = self.env["pos.order"].with_user(buyer)
+        preview = member._family_pos_consent(order.id, info["code"])
+        member._family_pos_consent(order.id, info["code"], preview["digest"])
+        order.action_family_pos_finalize()
+        total = order.amount_total
+        line = order.lines
+        items = [{"line_id": line.id, "quantity": 1}]
+        first = order.action_family_pos_partial_refund("partial-refund-0001", items)
+        note = self.env["account.move"].browse(first["invoice_id"])
+        self.assertEqual(note.state, "posted")
+        self.assertEqual(note.amount_total, total / 2)
+        self.assertEqual(grant._used(), total / 2)
+        self.assertEqual(order.action_family_pos_partial_refund("partial-refund-0001", items), first)
+        with self.assertRaises(ValidationError):
+            order.action_family_pos_partial_refund("partial-refund-0001", [{"line_id": line.id, "quantity": 2}])
+        with self.assertRaises(ValidationError):
+            order.action_family_pos_partial_refund("partial-refund-0002", [{"line_id": line.id, "quantity": 2}])
+        with self.assertRaises(ValidationError):
+            order.action_family_pos_full_refund()
+        states = {r["id"]: r["state"] for r in member._family_pos_history()["rows"]}
+        self.assertEqual(states[order.id], "partially_refunded")
+        second = order.action_family_pos_partial_refund("partial-refund-0002", items)
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertEqual(grant._used(), 0)
+        self.assertEqual(len(order.family_pos_refund_ids), 2)
+        with self.assertRaises(ValidationError):
+            order.action_family_pos_partial_refund("partial-refund-0003", items)
+        states = {r["id"]: r["state"] for r in member._family_pos_history()["rows"]}
+        self.assertEqual(states[order.id], "refunded")
