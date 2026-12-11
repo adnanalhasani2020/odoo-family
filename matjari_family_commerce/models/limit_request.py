@@ -66,7 +66,7 @@ class FamilyLimitRequest(models.Model):
     @api.model
     def _submit(self, grant_id, kind, proposed, reason=""):
         actor = self.env["matjari.family"]._actor()
-        if kind not in CAP_FIELDS or not isinstance(reason, str) or len(reason) > 240:
+        if not isinstance(kind, str) or kind not in CAP_FIELDS or not isinstance(reason, str) or len(reason) > 240:
             raise ValidationError(_("Invalid increase request."))
         grant = self.env["matjari.family.grant"].sudo().search([
             ("id", "=", grant_id), ("member_id.user_id", "=", actor.id)], limit=1)
@@ -83,7 +83,7 @@ class FamilyLimitRequest(models.Model):
         rows.filtered(lambda row: row.expires_at <= now).write({"state": "obsolete", "decision_at": now})
         pending = rows.filtered(lambda row: row.state == "pending")
         if pending:
-            if len(pending) == 1 and pending.kind == kind and pending.requested_limit == value and pending.reason == (reason.strip() or False):
+            if len(pending) == 1 and pending.kind == kind and pending.requested_limit == value and (pending.reason or "") == reason.strip():
                 return pending._summary()
             raise ValidationError(_("An increase request is already pending."))
         # Bounded notification traffic, including rejected and withdrawn requests.
@@ -164,4 +164,27 @@ class Grant(models.Model):
                 ("grant_id", "in", self.ids), ("state", "=", "pending")])
             requests.write({"state": "obsolete", "decision_at": fields.Datetime.now(),
                             "decision_by": self.env.uid})
+        return super().write(vals)
+
+
+class Scope(models.Model):
+    _inherit = "matjari.family.merchant.scope"
+
+    def write(self, vals):
+        # A withdrawn merchant approval must not leave reusable old consent.
+        if "approved" in vals:
+            self.check_access("write")
+            changed = self.filtered(lambda scope: scope.approved != bool(vals["approved"]))
+            if changed:
+                # Preserve the family -> merchant lock order of checkout.
+                families = self.env["matjari.family"].sudo().search([
+                    ("owner_id", "in", changed.sponsor_id.ids)], order="id")
+                for family in families:
+                    family._lock()
+                result = super().write(vals)
+                pending = self.env["matjari.family.limit.request"].sudo().search([
+                    ("grant_id.scope_id", "in", changed.ids), ("state", "=", "pending")])
+                pending.write({"state": "obsolete", "decision_at": fields.Datetime.now(),
+                               "decision_by": self.env.uid})
+                return result
         return super().write(vals)
