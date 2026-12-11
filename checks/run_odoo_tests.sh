@@ -48,4 +48,13 @@ if [[ "${FAMILY_TEST_DIAGNOSTICS:-0}" == 1 && -f "$WORK/odoo.log" ]]; then
 fi
 # Treat missing summary, no tests, or logged failures as a failed gate.
 "$PYTHON" "$ROOT/checks/verify_odoo_log.py" "$WORK/odoo.log" "$RC"
+if [[ "$PROFILE" == full ]]; then
+  echo "Running two independent PostgreSQL transactions against the same cap"
+  FAMILY_CONCURRENCY_TEST_DB="$DB" "$PYTHON" "$ODOO_ROOT/odoo-bin" shell \
+    -c "$WORK/odoo.conf" -d "$DB" \
+    --addons-path="$ODOO_ROOT/odoo/addons,$ODOO_ROOT/addons,$PHONE_ROOT,$ROOT" \
+    --data-dir="$WORK/data" --no-http --workers=0 --max-cron-threads=0 \
+    < "$ROOT/checks/test_concurrent_checkout.py" | tee "$WORK/concurrency.log"
+  grep -Fxq "FAMILY_CONCURRENCY_ALL_PASSED" "$WORK/concurrency.log"
+fi
 echo "Test database retained for inspection: $DB"

@@ -38,3 +38,11 @@ The public Actions job checks syntax and the runtime-log parser only.
 Runtime execution remains pending until the real private environment is
 available. The POS fixture uses native CommonPosTest and deliberately checks
 the actual pay_later invoice flow, not a mocked success.
+
+The full profile additionally executes a separate Odoo shell concurrency gate
+on the freshly created disposable database. Two independent PostgreSQL cursors
+establish the same repeatable-read snapshot and contend for individual and
+shared caps. Each case requires exactly one committed purchase, one business
+rejection after a serialization/deadlock retry, and the correct resulting cap.
+Synthetic data is retained in that test database only; never run on production.
+This is not yet end-to-end concurrency coverage of every native checkout adapter.
