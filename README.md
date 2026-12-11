@@ -8,7 +8,9 @@ branch of its independent repository before installing matjari_family.
 ## Modules
 - matjari_family: verified-user family, invitation/acceptance, removal, audit, authenticated API.
 - matjari_family_commerce: merchant-approved scope, product allow/deny lists, validity,
-  cumulative spending cap, reservation/settlement interface. No sale/POS interception yet.
+  cumulative spending cap, reservation/settlement interface. Optional native Sale adapter; no POS interception.
+
+- matjari_family_sale: native buyer quotation and merchant confirmation; see docs/sale.md.
 
 Install by adding this repository and the phone identity repository to addons_path,
 updating the Apps list, and installing the desired module. Use a fresh test database.
@@ -36,6 +38,8 @@ Authenticated Odoo JSON-RPC routes, session user derived server-side:
 - /family/v1/commerce/history (grant_id, before_id optional)
 - /family/v1/commerce/grant (membership_id, scope_id, starts_at, ends_at, limit, mode, product_ids)
 - /family/v1/commerce/revoke (grant_id)
+- /family/v1/sale/quote (grant_id, request_key, lines)
+- /family/v1/sale/orders (before_id optional)
 
 Dates UTC, Odoo datetime format. Grant mode all/allow/deny. Amount limit > 0.
 No portal ACL for underlying models: routes use narrowly scoped private services.
@@ -47,8 +51,7 @@ Product IDs must be active/saleable and either shared or in the merchant company
 See docs/checkout.md. No direct client endpoint accepts a spend amount.
 The checkout adapter must calculate totals/products from real merchant documents,
 verify the authenticated buyer and merchant, reserve in the same transaction,
-and bind the reservation to the actual native order. Until that adapter exists,
-this addon must not be advertised as enforcing all purchasing channels.
+and bind the reservation to the actual native order. The optional Sale adapter implements an initial native quote/confirm flow; other channels remain unprotected.
 
 ## Version policy
 main is the initial 20.0 development line. Port in separate branches after actual
@@ -56,5 +59,5 @@ installation/security tests for each Odoo release. No SQLite. No edits to Odoo c
 LGPL-3.0-or-later for newly written addon code.
 
 Production gates: installation and transaction concurrency tests, invitation rate limiting,
-merchant account discovery adapter, native checkout integration, mobile family UI,
+merchant account discovery adapter, native checkout integration tests, mobile family UI,
 localization, and a security review. The API does not implement these external components.
