@@ -88,6 +88,10 @@ class TestFamilySale(TransactionCase):
                 "product_id": product.id, "product_uom_qty": 1})]})
         self.assertFalse(owner_service._family_merchant_accounts(fid)["rows"])
         order.action_confirm()
+        order.flush_recordset(["state", "partner_id", "company_id"])
+        self.assertEqual(order.state, "sale")
+        self.assertEqual(order.partner_id, owner.partner_id)
+        self.assertIn(company.id, owner_service._family_merchant_evidence(owner))
         result = owner_service._family_merchant_accounts(fid)["rows"]
         self.assertEqual([row["company_id"] for row in result], [company.id])
         self.assertFalse(result[0]["approved"])

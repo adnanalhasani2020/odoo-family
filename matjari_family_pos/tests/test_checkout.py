@@ -33,7 +33,7 @@ class TestFamilyPosCheckout(CommonPosTest):
         gid = self.env["matjari.family.grant"].with_user(owner)._configure(
             mid, scope.id, str(now - timedelta(hours=1)), str(now + timedelta(days=1)),
             100, "allow", product.ids)
-        order = self.create_backend_pos_order({
+        order, _refund = self.create_backend_pos_order({
             "pos_config": config, "order_data": {"partner_id": owner.partner_id.id},
             "line_data": [{"product_id": product.id, "qty": 2}]})
         return owner, buyer, self.env["matjari.family.grant"].sudo().browse(gid), order

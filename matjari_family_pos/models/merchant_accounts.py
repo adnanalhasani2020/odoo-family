@@ -15,5 +15,5 @@ class MerchantScope(models.Model):
                   ("is_refund", "=", False)]
         if company_id is not None:
             domain.append(("company_id", "=", company_id))
-        groups = self.env["pos.order"].sudo().with_context({})._read_group(domain, ["company_id"])
-        return result | {company.id for (company,) in groups if company}
+        orders = self.env["pos.order"].sudo().with_context({}).search_fetch(domain, ["company_id"])
+        return result | set(orders.company_id.ids)

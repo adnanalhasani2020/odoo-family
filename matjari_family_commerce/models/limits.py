@@ -15,14 +15,14 @@ def period_domain(period, now):
 
 def period_values(record, limits, amount_value):
     if not isinstance(limits, dict) or not limits or set(limits) - set(PERIODS):
-        raise ValidationError(_("Invalid periodic limits."))
+        raise ValidationError(record.env._("Invalid periodic limits."))
     now = record.env.cr.now()
     vals = {}
     for period, value in limits.items():
         cap = 0.0 if value is None else amount_value(value, record.currency_id)
         if cap and float_compare(cap, record._used(period, now),
                                  precision_rounding=record.currency_id.rounding) < 0:
-            raise ValidationError(_("Periodic limit cannot be below current usage."))
+            raise ValidationError(record.env._("Periodic limit cannot be below current usage."))
         vals[PERIODS[period]] = cap
     return vals
 
@@ -46,4 +46,4 @@ def check_periods(record, amount):
         cap = record[field]
         if cap and float_compare(record._used(period, now) + amount, cap,
                                  precision_rounding=record.currency_id.rounding) > 0:
-            raise ValidationError(_("Spending limit exceeded for period: %s") % period)
+            raise ValidationError(record.env._("Spending limit exceeded for period: %s", period))

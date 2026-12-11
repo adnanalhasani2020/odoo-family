@@ -23,10 +23,11 @@ class MerchantScope(models.Model):
         # Clear client context and aggregate only merchant identities.
         orders = self.env["sale.order"].sudo().with_context({})
         invoices = self.env["account.move"].sudo().with_context({})
-        groups = orders._read_group(domain + [("state", "=", "sale")], ["company_id"])
-        groups += invoices._read_group(domain + [
+        # Explicit native record lookup avoids group-by behavior differences.
+        sales = orders.search_fetch(domain + [("state", "=", "sale")], ["company_id"])
+        posted = invoices.search_fetch(domain + [
             ("state", "=", "posted"), ("move_type", "=", "out_invoice")], ["company_id"])
-        return {company.id for (company,) in groups if company}
+        return set((sales.company_id | posted.company_id).ids)
 
     @api.model
     def _family_merchant_accounts(self, family_id, after_company_id=0):

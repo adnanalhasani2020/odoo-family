@@ -43,7 +43,8 @@ RC=$?
 set -e
 echo "Odoo exit code: $RC; inspect $WORK/odoo.log"
 if [[ "${FAMILY_TEST_DIAGNOSTICS:-0}" == 1 && -f "$WORK/odoo.log" ]]; then
-  tail -n 250 "$WORK/odoo.log"
+  grep -E -A 25 " (ERROR|CRITICAL) |Traceback|failed, [0-9]+ error" "$WORK/odoo.log" | tail -n 400 || true
+  tail -n 35 "$WORK/odoo.log"
 fi
 # Treat missing summary, no tests, or logged failures as a failed gate.
 "$PYTHON" "$ROOT/checks/verify_odoo_log.py" "$WORK/odoo.log" "$RC"
