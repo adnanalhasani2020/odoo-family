@@ -67,6 +67,7 @@ class FamilyGrant(models.Model):
     monthly_limit = fields.Monetary(default=0)
     mode = fields.Selection([("all", "All"), ("allow", "Only selected"), ("deny", "Except selected")], required=True)
     product_ids = fields.Many2many("product.product", string="Selected products")
+    require_purchase_approval = fields.Boolean(default=False)
     schedule = fields.Json(default=dict)
     category_mode = fields.Selection([("all", "All categories"), ("allow", "Only categories"),
         ("deny", "Except categories")], default="all", required=True)
@@ -105,6 +106,24 @@ class FamilyGrant(models.Model):
         grant._log(actor, "periodic_limits", vals)
         grant.write(vals)
         return period_summary(grant)
+
+    @api.model
+    def _set_approval_required(self, grant_id, required):
+        actor = self.env["matjari.family"]._actor()
+        if type(required) is not bool:
+            raise ValidationError(_("Expected a boolean."))
+        grant = self.sudo().search([("id", "=", grant_id),
+            ("member_id.family_id.owner_id", "=", actor.id)], limit=1)
+        if not grant:
+            raise AccessError(_("Permission unavailable."))
+        grant.member_id.family_id._lock()
+        grant.invalidate_recordset()
+        if grant.revoked or grant.member_id.state != "active" or grant.member_id.family_id.archived:
+            raise ValidationError(_("Active permission required."))
+        if grant.require_purchase_approval != required:
+            grant._log(actor, "purchase_approval_policy", {"require_purchase_approval": required})
+            grant.write({"require_purchase_approval": required})
+        return True
 
     @api.model
     def _set_purchase_rules(self, grant_id, schedule, category_mode, category_ids):
@@ -322,7 +341,7 @@ class FamilyGrant(models.Model):
         return [{"id": g.id, "membership_id": g.member_id.id, "merchant": g.company_id.name,
                  "currency": g.currency_id.name, "limit": g.limit_amount, "used": g._used(),
                  "periods": period_summary(g), "period_timezone": "UTC",
-                 "purchase_limits": g._purchase_limits_summary(), "purchase_rules": g._purchase_rules_summary(),
+                 "purchase_limits": g._purchase_limits_summary(), "purchase_rules": g._purchase_rules_summary(), "require_purchase_approval": g.require_purchase_approval,
                  "starts_at": str(g.starts_at), "ends_at": str(g.ends_at), "mode": g.mode,
                  "products": g.product_ids.ids, "revoked": g.revoked, "merchant_approved": g.scope_id.approved}
                 for g in self.sudo().search(domain)]
@@ -348,7 +367,7 @@ class FamilyGrant(models.Model):
                          for r in rows[:50]],
                 "next_before_id": rows[49].id if len(rows) > 50 else None}
 
-    def _reserve(self, buyer, company, products, total, reference):
+    def _reserve(self, buyer, company, products, total, reference, approval_digest=None):
         """Trusted checkout adapter only. Never call with client-supplied totals."""
         self.ensure_one()
         if not isinstance(reference, str) or not 1 <= len(reference) <= 180:
@@ -373,6 +392,7 @@ class FamilyGrant(models.Model):
         grant._check_purchase_limits(amount)
         grant._check_periodic_caps(amount)
         grant._check_shared_cap(amount)
+        grant.env["matjari.family.purchase.approval"]._consume_document(grant, reference, approval_digest, amount, selected)
         return spend.create({"grant_id": grant.id, "reference": reference, "amount": amount,
                              "product_ids": [(6, 0, list(selected))]})
 

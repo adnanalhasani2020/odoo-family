@@ -11,3 +11,5 @@ spend_company_rule,Spend company,matjari.family.spend,,crud,"[('company_id','in'
 audit_company_rule,Grant audit company,matjari.family.grant.audit,,crud,"[('company_id','in',company_ids)]"
 budget_company_rule,Family budget company,matjari.family.budget,,crud,"[('company_id','in',company_ids)]"
 limit_request_company_rule,Limit request company,matjari.family.limit.request,,crud,"[('company_id','in',company_ids)]"
+purchase_approval_admin,Purchase approval,matjari.family.purchase.approval,base.group_system,r,
+purchase_approval_company,Purchase approval company,matjari.family.purchase.approval,,crud,"[('company_id','in',company_ids)]"

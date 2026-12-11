@@ -172,6 +172,10 @@ class PosOrder(models.Model):
             if not isinstance(digest, str) or not secrets.compare_digest(digest, current):
                 raise ValidationError(_("Confirm the current order details."))
             super(PosOrder, order).write({"family_pos_status": "accepted"})
+            if grant.require_purchase_approval:
+                summary["purchase_approval"] = self.env["matjari.family.purchase.approval"]._request_document(
+                    grant, grant.member_id.user_id, order.lines.product_id, order.amount_total,
+                    order._family_pos_reference(), current, order.family_pos_expires)
         return dict(summary, digest=current, state=order.family_pos_status,
                     expires_at=str(order.family_pos_expires), reserved=False)
 
@@ -197,7 +201,7 @@ class PosOrder(models.Model):
             raise ValidationError(_("Order changed after consent."))
         amount = summary["amount"]
         spend = grant._reserve(order.family_pos_buyer_id, order.company_id,
-                               order.lines.product_id, amount, order._family_pos_reference())
+                               order.lines.product_id, amount, order._family_pos_reference(), digest)
         # Native customer-account payment and invoice, not a cash payment.
         working.write({"to_invoice": True})
         working.add_payment({"pos_order_id": order.id, "payment_method_id": method.id,

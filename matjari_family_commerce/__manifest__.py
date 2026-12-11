@@ -1,6 +1,6 @@
 {
     "name": "Matjari Family Commerce",
-    "version": "20.0.1.7.0",
+    "version": "20.0.1.8.0",
     "summary": "Merchant-specific delegated purchase policies and spending reservations",
     "license": "LGPL-3",
     "depends": ["matjari_family", "product", "mail"],

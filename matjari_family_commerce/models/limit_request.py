@@ -8,7 +8,7 @@ from .commerce import amount_value
 from ..periods import PERIODS
 
 CAP_FIELDS = {"total": "limit_amount", **PERIODS}
-POLICY_FIELDS = set(CAP_FIELDS.values()) | {"revoked", "starts_at", "ends_at", "mode", "product_ids", "per_purchase_limit", "daily_purchase_count", "schedule", "category_mode", "category_ids"}
+POLICY_FIELDS = set(CAP_FIELDS.values()) | {"revoked", "starts_at", "ends_at", "mode", "product_ids", "per_purchase_limit", "daily_purchase_count", "schedule", "category_mode", "category_ids", "require_purchase_approval"}
 
 
 class FamilyLimitRequest(models.Model):
@@ -160,6 +160,9 @@ class Grant(models.Model):
         # Existing grant mutations are serialized by the family service.
         # Invalidate outstanding consent whenever the underlying policy changes.
         if POLICY_FIELDS.intersection(vals):
+            self.check_access("write")
+            self.env["matjari.family.purchase.approval"].sudo().search([
+                ("grant_id", "in", self.ids), ("state", "in", ["pending", "approved"])]).write({"state": "obsolete"})
             requests = self.env["matjari.family.limit.request"].sudo().search([
                 ("grant_id", "in", self.ids), ("state", "=", "pending")])
             requests.write({"state": "obsolete", "decision_at": fields.Datetime.now(),
@@ -182,6 +185,8 @@ class Scope(models.Model):
                 for family in families:
                     family._lock()
                 result = super().write(vals)
+                self.env["matjari.family.purchase.approval"].sudo().search([
+                    ("grant_id.scope_id", "in", changed.ids), ("state", "in", ["pending", "approved"])]).write({"state": "obsolete"})
                 pending = self.env["matjari.family.limit.request"].sudo().search([
                     ("grant_id.scope_id", "in", changed.ids), ("state", "=", "pending")])
                 pending.write({"state": "obsolete", "decision_at": fields.Datetime.now(),

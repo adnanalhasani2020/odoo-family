@@ -73,3 +73,20 @@ class FamilyCommerceAPI(http.Controller):
     def purchase_rules(self, grant_id, schedule, category_mode, category_ids):
         return request.env["matjari.family.grant"]._set_purchase_rules(
             record_id(grant_id), schedule, category_mode, category_ids)
+
+    @http.route("/family/v1/commerce/grant/approval_required", type="jsonrpc", auth="user", methods=["POST"])
+    def approval_required(self, grant_id, required):
+        return request.env["matjari.family.grant"]._set_approval_required(record_id(grant_id), required)
+
+    @http.route("/family/v1/commerce/purchase_approvals", type="jsonrpc", auth="user", methods=["POST"])
+    def purchase_approvals(self, before_id=None):
+        return request.env["matjari.family.purchase.approval"]._list_purchases(
+            record_id(before_id) if before_id is not None else None)
+
+    @http.route("/family/v1/commerce/purchase_approvals/decide", type="jsonrpc", auth="user", methods=["POST"])
+    def purchase_decide(self, request_id, accept):
+        return request.env["matjari.family.purchase.approval"]._decide_purchase(record_id(request_id), accept)
+
+    @http.route("/family/v1/commerce/purchase_approvals/withdraw", type="jsonrpc", auth="user", methods=["POST"])
+    def purchase_withdraw(self, request_id):
+        return request.env["matjari.family.purchase.approval"]._withdraw_purchase(record_id(request_id))

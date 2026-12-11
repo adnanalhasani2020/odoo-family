@@ -1,3 +1,5 @@
+import hashlib
+import json
 import math
 import re
 
@@ -88,6 +90,32 @@ class SaleOrder(models.Model):
         grant._check_periodic_caps(order.amount_total)
         grant._check_shared_cap(order.amount_total)
         return order._family_summary()
+
+    def _family_approval_digest(self):
+        self.ensure_one()
+        order = self.sudo()
+        data = {"id": order.id, "company": order.company_id.id, "partner": order.partner_id.id,
+                "invoice_partner": order.partner_invoice_id.id, "shipping_partner": order.partner_shipping_id.id,
+                "currency": order.currency_id.id, "total": order.amount_total,
+                "lines": [(l.id, l.product_id.id, l.product_uom_id.id, l.product_uom_qty,
+                           l.price_unit, l.discount, sorted(l.tax_ids.ids), l.price_total)
+                          for l in order.order_line.sorted("id") if not l.display_type]}
+        return hashlib.sha256(json.dumps(data, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+    @api.model
+    def _family_request_purchase(self, order_id):
+        buyer = self.env["matjari.family"]._actor()
+        order = self.sudo().search([("id", "=", order_id), ("family_buyer_id", "=", buyer.id),
+                                    ("family_grant_id", "!=", False)], limit=1)
+        if not order:
+            raise AccessError(_("Order unavailable."))
+        order._family_lock()
+        if order.state not in ("draft", "sent"):
+            raise ValidationError(_("Open purchase quotation required."))
+        products = order._family_validate()
+        return self.env["matjari.family.purchase.approval"]._request_document(
+            order.family_grant_id, buyer, products, order.amount_total,
+            order._family_reference(), order._family_approval_digest())
 
     def _family_summary(self):
         self.ensure_one()
@@ -181,7 +209,8 @@ class SaleOrder(models.Model):
                 raise UserError(_("Only open family quotations may be confirmed."))
             products = order._family_validate()
             reservations[order.id] = order.family_grant_id._reserve(
-                order.family_buyer_id, order.company_id, products, order.amount_total, order._family_reference())
+                order.family_buyer_id, order.company_id, products, order.amount_total, order._family_reference(),
+                order._family_approval_digest())
         result = super().action_confirm()
         for order in linked:
             products = order._family_validate()

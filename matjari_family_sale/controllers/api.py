@@ -22,3 +22,7 @@ class FamilySaleAPI(http.Controller):
     def merchant_request(self, family_id, company_id):
         return request.env["matjari.family.merchant.scope"]._family_request_merchant(
             record_id(family_id), record_id(company_id))
+
+    @http.route("/family/v1/sale/purchase_approval", type="jsonrpc", auth="user", methods=["POST"])
+    def purchase_approval(self, order_id):
+        return request.env["sale.order"]._family_request_purchase(record_id(order_id))

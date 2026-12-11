@@ -89,3 +89,5 @@ Odoo 20 access definitions use native ir.access.csv (operation/domain); the old 
 Family lifecycle: /family/v1/rename, /suspend, /archive. Suspension revokes existing grants; resume does not restore them. Archive retains history, removes memberships, revokes grants and prevents invitations. /family/v1/commerce/grant/purchase_limits accepts per_purchase and daily_count (null disables each; both values required). Daily count uses UTC and includes reserved and posted commitments, including fully credited posted purchases; released commitments do not count. See docs/lifecycle.md.
 
 Purchase rules: `/family/v1/commerce/grant/purchase_rules` (grant_id, schedule, category_mode, category_ids). Schedule maps UTC weekdays 0=Monday through 6=Sunday to ordered [start,end] minute intervals; null disables, omitted weekdays are blocked. Category rule includes native descendants and is combined with the existing product rule (both must permit the purchase). No new category model. See docs/purchase_rules.md.
+
+Optional owner approval for each purchase binds one native order, amount, products and digest. It never raises a cap. See docs/purchase_approval.md.
