@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from odoo import fields
+from odoo import Command, fields
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests import tagged
 from odoo.addons.point_of_sale.tests.common import CommonPosTest
@@ -8,7 +8,7 @@ from odoo.addons.point_of_sale.tests.common import CommonPosTest
 
 @tagged("post_install", "-at_install")
 class TestFamilyPosGoods(CommonPosTest):
-    def _exercise_goods(self, partial=False):
+    def _exercise_goods(self, partial=False, tracking=False):
         users = self.env["res.users"]
         owner = users.create({"name": "Goods sponsor", "login": "family-pos-goods-owner"})
         buyer = users.create({"name": "Goods buyer", "login": "family-pos-goods-buyer"})
@@ -28,7 +28,17 @@ class TestFamilyPosGoods(CommonPosTest):
             "name": "Family POS goods", "type": "consu", "is_storable": True,
             "available_in_pos": True, "list_price": 20, "taxes_id": [(5, 0, 0)]})
         quant = self.env["stock.quant"].with_company(company)
-        quant._update_available_quantity(product, source, 5)
+        lots = self.env["stock.lot"]
+        if tracking:
+            product.tracking = tracking
+            config.picking_type_id.use_existing_lots = True
+            for i in range(5 if tracking == "serial" else 1):
+                lot = lots.create({"name": "POS-%s-%s" % (tracking, i),
+                                   "product_id": product.id, "company_id": company.id})
+                lots |= lot
+                quant._update_available_quantity(product, source, 1 if tracking == "serial" else 5, lot_id=lot)
+        else:
+            quant._update_available_quantity(product, source, 5)
         family = self.env["matjari.family"]
         fid = family.with_user(owner)._create_family("POS goods")
         mid = family.with_user(owner)._invite(fid, "+967700000182")
@@ -40,12 +50,24 @@ class TestFamilyPosGoods(CommonPosTest):
             mid, scope.id, str(now - timedelta(hours=1)), str(now + timedelta(days=1)),
             200, "allow", product.ids)
         grant = self.env["matjari.family.grant"].sudo().browse(gid)
+        if tracking == "serial":
+            lines = [{"product_id": product.id, "qty": 1,
+                      "pack_lot_ids": [Command.create({"lot_name": lot.name})]} for lot in lots[:2]]
+        else:
+            line = {"product_id": product.id, "qty": 2}
+            if tracking:
+                line["pack_lot_ids"] = [Command.create({"lot_name": lots.name})]
+            lines = [line]
         order, _ = self.create_backend_pos_order({
             "pos_config": config, "order_data": {"partner_id": owner.partner_id.id},
-            "line_data": [{"product_id": product.id, "qty": 2}]})
+            "line_data": lines})
         info = order.action_family_pos_prepare(gid)
         member = self.env["pos.order"].with_user(buyer)
         preview = member._family_pos_consent(order.id, info["code"])
+        if tracking:
+            self.assertTrue(all(row["lot_id"] in lots.ids for row in preview["lines"]))
+            with self.assertRaises(UserError), self.env.cr.savepoint():
+                order.lines[:1].pack_lot_ids.write({"lot_name": "substituted"})
         member._family_pos_consent(order.id, info["code"], preview["digest"])
         self.assertEqual(quant._get_available_quantity(product, source), 5)
         order.action_family_pos_finalize()
@@ -67,14 +89,15 @@ class TestFamilyPosGoods(CommonPosTest):
 
         total = order.amount_total
         if partial:
-            items = [{"line_id": order.lines.id, "quantity": 1}]
+            items = [{"line_id": order.lines[:1].id, "quantity": 1}]
             first = order.action_family_pos_partial_refund("goods-refund-0001", items)
             first_order = self.env["pos.order"].browse(first["id"])
             self.assertEqual(first_order.picking_ids.state, "done")
             self.assertEqual(quant._get_available_quantity(product, source), 4)
             self.assertEqual(grant._used(), total / 2)
             self.assertEqual(order.action_family_pos_partial_refund("goods-refund-0001", items), first)
-            result = order.action_family_pos_partial_refund("goods-refund-0002", items)
+            remaining = [{"line_id": order.lines[-1:].id, "quantity": 1}]
+            result = order.action_family_pos_partial_refund("goods-refund-0002", remaining)
         else:
             result = order.action_family_pos_full_refund()
         refund = self.env["pos.order"].browse(result["id"])
@@ -92,3 +115,9 @@ class TestFamilyPosGoods(CommonPosTest):
 
     def test_native_immediate_goods_delivery_and_partial_refund(self):
         self._exercise_goods(partial=True)
+
+    def test_native_lot_partial_refund(self):
+        self._exercise_goods(partial=True, tracking="lot")
+
+    def test_native_serial_partial_refund(self):
+        self._exercise_goods(partial=True, tracking="serial")

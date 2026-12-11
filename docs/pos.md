@@ -151,3 +151,14 @@ to untracked, unpackaged, non-consignment goods in the original locations.
 Independent manual inventory adjustments are not prevented. Runtime validation,
 ordinary stock operation regression, stock contention and tracked goods are
 still required before production use.
+
+## Experimental tracked goods in POS
+
+One existing unambiguous lot per line, or one unique serial with quantity one
+per line. The consent digest binds selected lot IDs/names and source location.
+Native stock details must match each selected product and lot/serial quantity;
+refunds reuse the original line and its lot identity. Serial partial refunds
+select an entire quantity-one line. No new lots, mixed lots per line, packages,
+consignment, offline, ship-later, or session-end delivery. Direct changes to POS
+lot records are blocked on protected orders. This candidate needs runtime tests
+and broader stock contention review before production use.
