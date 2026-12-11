@@ -17,7 +17,7 @@ class MerchantScope(models.Model):
         partner_id = sponsor.sudo().partner_id.id
         if not partner_id:
             return set()
-        domain = [("partner_id", "=", partner_id), ("company_id", ">", after_company_id)]
+        domain = [("partner_id", "=", partner_id), ("company_id", "in", self.env["res.company"].sudo().search([("id", ">", after_company_id)]).ids)]
         if company_id is not None:
             domain.append(("company_id", "=", company_id))
         # Clear client context and aggregate only merchant identities.
@@ -36,7 +36,7 @@ class MerchantScope(models.Model):
             raise ValidationError(_("Invalid pagination cursor."))
         sponsor = family.owner_id
         scopes = self.sudo().with_context({}).search([
-            ("sponsor_id", "=", sponsor.id), ("company_id", ">", after_company_id)])
+            ("sponsor_id", "=", sponsor.id), ("company_id", "in", self.env["res.company"].sudo().search([("id", ">", after_company_id)]).ids)])
         scope_by_company = {scope.company_id.id: scope for scope in scopes}
         evidenced = self._family_merchant_evidence(sponsor, after_company_id=after_company_id)
         ids = sorted(evidenced | set(scope_by_company))

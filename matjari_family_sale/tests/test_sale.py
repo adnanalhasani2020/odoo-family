@@ -91,6 +91,7 @@ class TestFamilySale(TransactionCase):
         order.flush_recordset(["state", "partner_id", "company_id"])
         self.assertEqual(order.state, "sale")
         self.assertEqual(order.partner_id, owner.partner_id)
+        self.assertIn(order, self.env["sale.order"].with_user(owner).sudo().with_context({}).search([("partner_id", "=", owner.partner_id.id), ("state", "=", "sale")]))
         self.assertIn(company.id, owner_service._family_merchant_evidence(owner))
         result = owner_service._family_merchant_accounts(fid)["rows"]
         self.assertEqual([row["company_id"] for row in result], [company.id])

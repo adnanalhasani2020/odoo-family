@@ -10,7 +10,7 @@ class MerchantScope(models.Model):
         partner_id = sponsor.sudo().partner_id.id
         if not partner_id:
             return result
-        domain = [("partner_id", "=", partner_id), ("company_id", ">", after_company_id),
+        domain = [("partner_id", "=", partner_id), ("company_id", "in", self.env["res.company"].sudo().search([("id", ">", after_company_id)]).ids),
                   ("state", "in", ["paid", "done"]), ("amount_total", ">", 0),
                   ("is_refund", "=", False)]
         if company_id is not None:

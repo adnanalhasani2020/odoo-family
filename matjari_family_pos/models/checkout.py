@@ -219,7 +219,8 @@ class PosOrder(models.Model):
         order._family_pos_lock()
         if order.family_pos_status not in ("pending", "accepted") or order.state != "draft" or order.payment_ids:
             raise ValidationError(_("Only unpaid pending family drafts can be cancelled."))
-        order.with_context(_family_pos_token=_TOKEN).action_pos_order_cancel()
+        order.with_context(_family_pos_token=_TOKEN, active_ids=order.ids).action_pos_order_cancel()
+        order.invalidate_recordset()
         if order.state != "cancel":
             raise ValidationError(_("Native cancellation did not complete."))
         super(PosOrder, order).write({"family_pos_status": "cancelled", "family_pos_secret": False})
