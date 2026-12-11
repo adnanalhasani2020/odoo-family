@@ -84,3 +84,34 @@ class TestFamily(TransactionCase):
         self.assertTrue(service.browse(fid).archived)
         with self.assertRaises(ValidationError):
             service.with_user(owner)._invite(fid, "+967700000082")
+
+    def test_activity_is_scoped_and_paginated(self):
+        users = self.env["res.users"]
+        owner = users.create({"name": "Audit owner", "login": "family-audit-owner"})
+        member = users.create({"name": "Audit member", "login": "family-audit-member"})
+        other = users.create({"name": "Audit other", "login": "family-audit-other"})
+        stranger = users.create({"name": "Audit stranger", "login": "family-audit-stranger"})
+        identity = self.env["matjari.phone.identity"].sudo()
+        for i, user in enumerate((owner, member, other, stranger), 1):
+            identity._bind(user, "+96770000009%s" % i, "sms")
+        service = self.env["matjari.family"]
+        fid = service.with_user(owner)._create_family("Activity")
+        mid = service.with_user(owner)._invite(fid, "+967700000092")
+        service.with_user(member)._respond(mid, True)
+        service.with_user(owner)._invite(fid, "+967700000093")
+        service.with_user(owner)._remove(mid)
+        rows = service.with_user(member)._activity(fid)["rows"]
+        self.assertEqual([r["event"] for r in rows], ["remove", "accept", "invite"])
+        self.assertTrue(all(r["membership_id"] == mid for r in rows))
+        with self.assertRaises(AccessError):
+            service.with_user(stranger)._activity(fid)
+        with self.assertRaises(ValidationError):
+            service.with_user(owner)._activity(fid, True)
+        for i in range(51):
+            service.with_user(owner)._rename_family(fid, "Activity %s" % i)
+        page = service.with_user(owner)._activity(fid)
+        self.assertEqual(len(page["rows"]), 50)
+        self.assertTrue(page["next_before_id"])
+        next_page = service.with_user(owner)._activity(fid, page["next_before_id"])
+        self.assertTrue(next_page["rows"])
+        self.assertLess(next_page["rows"][0]["id"], page["rows"][-1]["id"])

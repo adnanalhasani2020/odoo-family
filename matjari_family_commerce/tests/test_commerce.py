@@ -289,3 +289,42 @@ class TestCommerce(TransactionCase):
             service.with_user(buyer)._set_single_purchase(gid, True, True)
         service.with_user(owner)._set_single_purchase(gid, True, True)
         grant._reserve(buyer, self.env.company, product, 20, "single-fifth")
+
+    def test_permission_alert_deduplication_and_recovery(self):
+        users = self.env["res.users"]
+        owner = users.create({"name": "Alert owner", "login": "family-alert-owner"})
+        buyer = users.create({"name": "Alert buyer", "login": "family-alert-buyer"})
+        identity = self.env["matjari.phone.identity"].sudo()
+        identity._bind(owner, "+967700000095", "sms")
+        identity._bind(buyer, "+967700000096", "sms")
+        family = self.env["matjari.family"]
+        fid = family.with_user(owner)._create_family("Alerts")
+        mid = family.with_user(owner)._invite(fid, "+967700000096")
+        family.with_user(buyer)._respond(mid, True)
+        scope = self.env["matjari.family.merchant.scope"].create({
+            "company_id": self.env.company.id, "sponsor_id": owner.id, "approved": True})
+        product = self.env["product.product"].create({"name": "Alert product"})
+        now = fields.Datetime.now()
+        service = self.env["matjari.family.grant"]
+        grant = service.browse(service.with_user(owner)._configure(
+            mid, scope.id, str(now - timedelta(hours=1)), str(now + timedelta(days=1)),
+            100, "allow", product.ids))
+        grant._check_family_alerts(now)
+        self.assertEqual(grant.alert_expiring_end, grant.ends_at)
+        self.assertFalse(grant.alert_low_cap)
+        grant._reserve(buyer, self.env.company, product, 80, "alerts-1")
+        grant._settle("alerts-1", True)
+        grant._check_family_alerts(now)
+        self.assertTrue(grant.alert_low_cap)
+        grant._check_family_alerts(now)
+        self.assertEqual(grant.alert_expiring_end, grant.ends_at)
+        grant._record_native_credit("alerts-1", 20, "account.move:alert-credit")
+        grant._check_family_alerts(now)
+        self.assertFalse(grant.alert_low_cap)
+        grant._check_family_alerts(now + timedelta(days=2))
+        self.assertEqual(grant.alert_expired_end, grant.ends_at)
+        self.assertFalse(grant.revoked)
+        family.with_user(owner)._remove(mid)
+        previous = grant.alert_expired_end
+        grant._check_family_alerts(now + timedelta(days=3))
+        self.assertEqual(grant.alert_expired_end, previous)

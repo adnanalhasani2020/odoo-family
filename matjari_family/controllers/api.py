@@ -45,3 +45,7 @@ class FamilyAPI(http.Controller):
     @http.route("/family/v1/relationship", type="jsonrpc", auth="user", methods=["POST"])
     def relationship(self, membership_id, relationship):
         return request.env["matjari.family"]._set_relationship(record_id(membership_id), relationship)
+
+    @http.route("/family/v1/activity", type="jsonrpc", auth="user", methods=["POST"])
+    def activity(self, family_id, before_id=None):
+        return request.env["matjari.family"]._activity(record_id(family_id), before_id)
