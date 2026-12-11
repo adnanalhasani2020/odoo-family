@@ -165,3 +165,42 @@ class TestCommerce(TransactionCase):
         self.assertTrue(grant.revoked)
         with self.assertRaises(AccessError):
             grant._reserve(buyer, self.env.company, product, 1, "after-resume")
+
+    def test_category_and_schedule(self):
+        users = self.env["res.users"]
+        owner = users.create({"name": "Rules owner", "login": "rules-owner"})
+        buyer = users.create({"name": "Rules buyer", "login": "rules-buyer"})
+        identity = self.env["matjari.phone.identity"].sudo()
+        identity._bind(owner, "+967700000085", "sms")
+        identity._bind(buyer, "+967700000086", "sms")
+        family = self.env["matjari.family"]
+        fid = family.with_user(owner)._create_family("Rules")
+        mid = family.with_user(owner)._invite(fid, "+967700000086")
+        family.with_user(buyer)._respond(mid, True)
+        scope = self.env["matjari.family.merchant.scope"].create({
+            "company_id": self.env.company.id, "sponsor_id": owner.id, "approved": True})
+        now = fields.Datetime.now()
+        service = self.env["matjari.family.grant"]
+        gid = service.with_user(owner)._configure(mid, scope.id, str(now - timedelta(hours=1)),
+            str(now + timedelta(days=1)), 1000, "all", [])
+        grant = service.browse(gid)
+        categories = self.env["product.category"]
+        root = categories.create({"name": "Allowed root"})
+        child = categories.create({"name": "Allowed child", "parent_id": root.id})
+        other = categories.create({"name": "Other group"})
+        p = self.env["product.product"].create({"name": "Allowed product", "categ_id": child.id})
+        q = self.env["product.product"].create({"name": "Blocked product", "categ_id": other.id})
+        with self.assertRaises(AccessError):
+            service.with_user(buyer)._set_purchase_rules(gid, None, "all", [])
+        with self.assertRaises(ValidationError):
+            service.with_user(owner)._set_purchase_rules(gid, {"0": [[600, 300]]}, "all", [])
+        service.with_user(owner)._set_purchase_rules(gid, {str(now.weekday()): [[0, 1440]]}, "allow", root.ids)
+        grant._check_schedule_and_categories(p, now)
+        with self.assertRaises(AccessError):
+            grant._check_schedule_and_categories(q, now)
+        with self.assertRaises(AccessError):
+            grant._check_schedule_and_categories(p, now + timedelta(days=1))
+        service.with_user(owner)._set_purchase_rules(gid, None, "deny", root.ids)
+        with self.assertRaises(AccessError):
+            grant._reserve(buyer, self.env.company, p, 1, "category-denied")
+        grant._reserve(buyer, self.env.company, q, 1, "category-allowed")

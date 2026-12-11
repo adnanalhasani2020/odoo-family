@@ -67,6 +67,10 @@ class FamilyGrant(models.Model):
     monthly_limit = fields.Monetary(default=0)
     mode = fields.Selection([("all", "All"), ("allow", "Only selected"), ("deny", "Except selected")], required=True)
     product_ids = fields.Many2many("product.product", string="Selected products")
+    schedule = fields.Json(default=dict)
+    category_mode = fields.Selection([("all", "All categories"), ("allow", "Only categories"),
+        ("deny", "Except categories")], default="all", required=True)
+    category_ids = fields.Many2many("product.category", string="Selected categories")
     revoked = fields.Boolean(default=False)
     _unique_grant = models.Constraint("UNIQUE(member_id, scope_id)", "Permission already exists.")
 
@@ -101,6 +105,73 @@ class FamilyGrant(models.Model):
         grant._log(actor, "periodic_limits", vals)
         grant.write(vals)
         return period_summary(grant)
+
+    @api.model
+    def _set_purchase_rules(self, grant_id, schedule, category_mode, category_ids):
+        actor = self.env["matjari.family"]._actor()
+        grant = self.sudo().search([("id", "=", grant_id),
+            ("member_id.family_id.owner_id", "=", actor.id)], limit=1)
+        if not grant:
+            raise AccessError(_("Permission not available."))
+        grant.member_id.family_id._lock()
+        grant.invalidate_recordset()
+        if grant.member_id.family_id.archived or grant.revoked or grant.member_id.state != "active":
+            raise ValidationError(_("Active permission required."))
+        # A null schedule disables the restriction. Empty map is not a valid schedule.
+        if schedule is not None:
+            if not isinstance(schedule, dict) or not schedule or set(schedule) - set("0123456"):
+                raise ValidationError(_("Invalid UTC purchase schedule."))
+            for windows in schedule.values():
+                if not isinstance(windows, list) or not 1 <= len(windows) <= 8:
+                    raise ValidationError(_("Invalid purchase hours."))
+                last = -1
+                for window in windows:
+                    if (not isinstance(window, list) or len(window) != 2
+                            or any(type(v) is not int for v in window)
+                            or not 0 <= window[0] < window[1] <= 1440 or window[0] < last):
+                        raise ValidationError(_("Use ordered nonoverlapping minute intervals."))
+                    last = window[1]
+        if (category_mode not in ("all", "allow", "deny") or not isinstance(category_ids, list)
+                or len(category_ids) > 200 or any(type(v) is not int or not 0 < v <= 2147483647 for v in category_ids)):
+            raise ValidationError(_("Invalid category rule."))
+        if (category_mode == "all" and category_ids) or (category_mode in ("allow", "deny") and not category_ids):
+            raise ValidationError(_("Select categories matching the chosen rule."))
+        categories = self.env["product.category"].sudo().browse(category_ids).exists()
+        if set(categories.ids) != set(category_ids):
+            raise ValidationError(_("Category not available."))
+        # Restrict selectable categories to those represented in the merchant catalog
+        # (including their ancestors), so an unrelated category ID cannot be probed.
+        for category in categories:
+            if not self.env["product.product"].sudo().search_count([
+                ("active", "=", True), ("sale_ok", "=", True),
+                ("company_id", "in", [False, grant.company_id.id]),
+                ("categ_id", "child_of", category.id)], limit=1):
+                raise ValidationError(_("Category not available."))
+        vals = {"schedule": schedule or {}, "category_mode": category_mode,
+                "category_ids": [(6, 0, categories.ids)]}
+        grant._log(actor, "purchase_rules", vals)
+        grant.write(vals)
+        return grant._purchase_rules_summary()
+
+    def _purchase_rules_summary(self):
+        self.ensure_one()
+        return {"schedule": self.schedule or None, "timezone": "UTC",
+                "category_mode": self.category_mode, "category_ids": self.category_ids.ids}
+
+    def _check_schedule_and_categories(self, products, now):
+        self.ensure_one()
+        if self.schedule:
+            minute = now.hour * 60 + now.minute
+            if not any(start <= minute < end for start, end in self.schedule.get(str(now.weekday()), [])):
+                raise AccessError(_("Purchase outside permitted hours."))
+        if self.category_mode != "all":
+            categories = self.env["product.category"].sudo().search([
+                ("id", "child_of", self.category_ids.ids)])
+            selected = set(products.categ_id.ids)
+            allowed = set(categories.ids)
+            if ((self.category_mode == "allow" and not selected <= allowed)
+                    or (self.category_mode == "deny" and selected & allowed)):
+                raise AccessError(_("Product category not permitted."))
 
     @api.model
     def _set_purchase_limits(self, grant_id, per_purchase, daily_count):
@@ -219,7 +290,8 @@ class FamilyGrant(models.Model):
                 "products": self.product_ids.ids, "start": str(self.starts_at), "end": str(self.ends_at),
                 "revoked": self.revoked, "daily_limit": self.daily_limit,
                 "weekly_limit": self.weekly_limit, "monthly_limit": self.monthly_limit,
-                "per_purchase_limit": self.per_purchase_limit, "daily_purchase_count": self.daily_purchase_count}, "change": values or {}}, default=str),
+                "per_purchase_limit": self.per_purchase_limit, "daily_purchase_count": self.daily_purchase_count,
+                "purchase_rules": self._purchase_rules_summary()}, "change": values or {}}, default=str),
         })
 
     @api.model
@@ -250,7 +322,7 @@ class FamilyGrant(models.Model):
         return [{"id": g.id, "membership_id": g.member_id.id, "merchant": g.company_id.name,
                  "currency": g.currency_id.name, "limit": g.limit_amount, "used": g._used(),
                  "periods": period_summary(g), "period_timezone": "UTC",
-                 "purchase_limits": g._purchase_limits_summary(),
+                 "purchase_limits": g._purchase_limits_summary(), "purchase_rules": g._purchase_rules_summary(),
                  "starts_at": str(g.starts_at), "ends_at": str(g.ends_at), "mode": g.mode,
                  "products": g.product_ids.ids, "revoked": g.revoked, "merchant_approved": g.scope_id.approved}
                 for g in self.sudo().search(domain)]
@@ -325,6 +397,7 @@ class FamilyGrant(models.Model):
         allowed = set(grant.product_ids.ids)
         if (grant.mode == "allow" and not selected <= allowed) or (grant.mode == "deny" and selected & allowed):
             raise AccessError(_("Product not permitted."))
+        grant._check_schedule_and_categories(products, now)
         return selected
 
     def _check_periodic_caps(self, amount):

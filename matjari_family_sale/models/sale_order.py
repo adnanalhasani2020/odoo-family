@@ -66,17 +66,9 @@ class SaleOrder(models.Model):
                 raise ValidationError(_("Request key already used for a different purchase."))
             return previous._family_summary()
 
-        now = fields.Datetime.now()
         sponsor = grant.member_id.family_id.owner_id
-        if (grant.revoked or grant.member_id.state != "active" or not grant.scope_id.approved
-                or not grant.starts_at <= now < grant.ends_at or not sponsor.active
-                or not self.env["matjari.phone.identity"].sudo().search_count([("user_id", "=", sponsor.id)])):
-            raise AccessError(_("Purchase permission unavailable."))
         products = grant._products(company, list(quantities))
-        selected, allowed = set(products.ids), set(grant.product_ids.ids)
-        if ((grant.mode == "allow" and not selected <= allowed)
-                or (grant.mode == "deny" and selected & allowed)):
-            raise AccessError(_("Product not permitted."))
+        grant._check_purchase_policy(buyer, company, products)
         if any(p.type == "combo" for p in products):
             raise ValidationError(_("Combo products are not supported in this checkout."))
         # Native sale ORM computes commercial pricing, units, discounts and taxes.

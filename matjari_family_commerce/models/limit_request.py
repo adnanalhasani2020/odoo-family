@@ -8,7 +8,7 @@ from .commerce import amount_value
 from ..periods import PERIODS
 
 CAP_FIELDS = {"total": "limit_amount", **PERIODS}
-POLICY_FIELDS = set(CAP_FIELDS.values()) | {"revoked", "starts_at", "ends_at", "mode", "product_ids", "per_purchase_limit", "daily_purchase_count"}
+POLICY_FIELDS = set(CAP_FIELDS.values()) | {"revoked", "starts_at", "ends_at", "mode", "product_ids", "per_purchase_limit", "daily_purchase_count", "schedule", "category_mode", "category_ids"}
 
 
 class FamilyLimitRequest(models.Model):
