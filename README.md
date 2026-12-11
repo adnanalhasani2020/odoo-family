@@ -31,7 +31,9 @@ Authenticated Odoo JSON-RPC routes, session user derived server-side:
 - /family/v1/respond (membership_id, accept: boolean)
 - /family/v1/remove (membership_id)
 - /family/v1/commerce/scopes (family_id)
+- /family/v1/commerce/catalog (family_id, scope_id, query, offset)
 - /family/v1/commerce/grants (family_id)
+- /family/v1/commerce/history (grant_id, before_id optional)
 - /family/v1/commerce/grant (membership_id, scope_id, starts_at, ends_at, limit, mode, product_ids)
 - /family/v1/commerce/revoke (grant_id)
 
@@ -52,3 +54,7 @@ this addon must not be advertised as enforcing all purchasing channels.
 main is the initial 20.0 development line. Port in separate branches after actual
 installation/security tests for each Odoo release. No SQLite. No edits to Odoo core.
 LGPL-3.0-or-later for newly written addon code.
+
+Production gates: installation and transaction concurrency tests, invitation rate limiting,
+merchant account discovery adapter, native checkout integration, mobile family UI,
+localization, and a security review. The API does not implement these external components.

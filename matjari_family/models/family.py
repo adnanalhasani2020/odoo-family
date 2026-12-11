@@ -11,6 +11,7 @@ class Family(models.Model):
     name = fields.Char(required=True)
     owner_id = fields.Many2one("res.users", required=True, ondelete="restrict", index=True)
     member_ids = fields.One2many("matjari.family.member", "family_id")
+    lock_version = fields.Integer(default=0, readonly=True, copy=False)
 
     @api.model
     def _actor(self):
@@ -29,7 +30,11 @@ class Family(models.Model):
 
     def _lock(self):
         self.ensure_one()
-        self.env.cr.execute("SELECT id FROM matjari_family WHERE id = %s FOR UPDATE", [self.id])
+        # Updating the row forces stale repeatable-read transactions to retry.
+        self.env.cr.execute(
+            "UPDATE matjari_family SET lock_version = COALESCE(lock_version, 0) + 1 WHERE id = %s",
+            [self.id],
+        )
         self.invalidate_recordset()
 
     def _audit(self, actor, event, member=None):

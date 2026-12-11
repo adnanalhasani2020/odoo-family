@@ -6,7 +6,7 @@ from odoo.tools import float_compare
 
 
 def amount_value(value, currency):
-    if type(value) not in (int, float) or not math.isfinite(value) or not 0 < value <= 1e12:
+    if type(value) not in (int, float) or not 0 < value <= 1e12 or not math.isfinite(value):
         raise ValidationError(_("Invalid amount."))
     amount = currency.round(value)
     if amount <= 0:
@@ -191,6 +191,24 @@ class FamilyGrant(models.Model):
                  "starts_at": str(g.starts_at), "ends_at": str(g.ends_at), "mode": g.mode,
                  "products": g.product_ids.ids, "revoked": g.revoked, "merchant_approved": g.scope_id.approved}
                 for g in self.sudo().search(domain)]
+
+    @api.model
+    def _history(self, grant_id, before_id=None):
+        actor = self.env["matjari.family"]._actor()
+        grant = self.sudo().browse(grant_id).exists()
+        if not grant or (grant.member_id.family_id.owner_id.id != actor.id and
+                         grant.member_id.user_id.id != actor.id):
+            raise AccessError(_("Permission not available."))
+        domain = [("grant_id", "=", grant.id)]
+        if before_id:
+            domain.append(("id", "<", before_id))
+        rows = self.env["matjari.family.spend"].sudo().search(domain, limit=51, order="id desc")
+        return {"rows": [{"id": r.id, "reference": r.reference, "amount": r.amount,
+                          "currency": r.currency_id.name, "state": r.state,
+                          "created_at": str(r.create_date), "settled_at": str(r.settled_at or ""),
+                          "products": [{"id": p.id, "name": p.display_name} for p in r.product_ids]}
+                         for r in rows[:50]],
+                "next_before_id": rows[49].id if len(rows) > 50 else None}
 
     def _reserve(self, buyer, company, products, total, reference):
         """Trusted checkout adapter only. Never call with client-supplied totals."""

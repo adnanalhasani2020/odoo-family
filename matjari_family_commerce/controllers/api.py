@@ -24,3 +24,8 @@ class FamilyCommerceAPI(http.Controller):
     @http.route("/family/v1/commerce/revoke", type="jsonrpc", auth="user", methods=["POST"])
     def revoke(self, grant_id):
         return request.env["matjari.family.grant"]._revoke(record_id(grant_id))
+
+    @http.route("/family/v1/commerce/history", type="jsonrpc", auth="user", methods=["POST"])
+    def history(self, grant_id, before_id=None):
+        return request.env["matjari.family.grant"]._history(record_id(grant_id),
+            record_id(before_id) if before_id is not None else None)

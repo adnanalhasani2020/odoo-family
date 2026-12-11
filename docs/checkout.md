@@ -25,7 +25,7 @@ Do not expose _reserve or _settle through generic RPC or a public route.
    the same policy. Draft orders alone are not approval. Do not release a
    reservation on timeout unless the native order is definitively cancelled.
 
-Family-level row locking serializes grant configuration and spending across
+Family-level row updates establish a serialization point for grant configuration and spending across
 members; merchant scope row locking coordinates approval changes. Native
 transaction rollback rolls back reservation updates. Real concurrency tests,
 order amendment tests and channel-specific security tests remain required.
