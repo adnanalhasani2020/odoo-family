@@ -175,7 +175,8 @@ class PosOrder(models.Model):
             if grant.require_purchase_approval:
                 summary["purchase_approval"] = self.env["matjari.family.purchase.approval"]._request_document(
                     grant, grant.member_id.user_id, order.lines.product_id, order.amount_total,
-                    order._family_pos_reference(), current, order.family_pos_expires)
+                    order._family_pos_reference(), current, order.family_pos_expires,
+                    details={"lines": summary["lines"]})
         return dict(summary, digest=current, state=order.family_pos_status,
                     expires_at=str(order.family_pos_expires), reserved=False)
 

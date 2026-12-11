@@ -16,6 +16,7 @@ class PurchaseApproval(models.Model):
     currency_id = fields.Many2one("res.currency", related="grant_id.currency_id", store=True)
     reference = fields.Char(required=True, index=True)
     digest = fields.Char(required=True)
+    details = fields.Json(default=dict)
     amount = fields.Monetary(required=True)
     product_ids = fields.Many2many("product.product")
     state = fields.Selection([("pending", "Pending"), ("approved", "Approved"),
@@ -33,12 +34,13 @@ class PurchaseApproval(models.Model):
                 "member": self.grant_id.member_id.user_id.name, "merchant": self.company_id.name,
                 "amount": self.amount, "currency": self.currency_id.name,
                 "products": [{"id": p.id, "name": p.display_name} for p in self.product_ids],
+                "details": self.details or {},
                 "state": "expired" if self.state in ("pending", "approved") and self.expires_at <= fields.Datetime.now() else self.state,
                 "expires_at": str(self.expires_at), "decision_at": str(self.decision_at or ""),
                 "consumed_at": str(self.consumed_at or "")}
 
     @api.model
-    def _request_document(self, grant, buyer, products, amount, reference, digest, expires_at=None):
+    def _request_document(self, grant, buyer, products, amount, reference, digest, expires_at=None, details=None):
         actor = self.env["matjari.family"]._actor()
         if actor.id != buyer.id or not re.fullmatch(r"(sale.order|pos.order):[0-9]+", reference or "") or not re.fullmatch(r"[a-f0-9]{64}", digest or ""):
             raise AccessError(_("Invalid purchase consent request."))
@@ -66,7 +68,8 @@ class PurchaseApproval(models.Model):
         if expiry <= now:
             raise ValidationError(_("Purchase request expired."))
         row = rows.create({"grant_id": grant.id, "reference": reference, "digest": digest,
-                           "amount": value, "product_ids": [(6, 0, products.ids)], "expires_at": expiry})
+                           "amount": value, "product_ids": [(6, 0, products.ids)], "expires_at": expiry,
+                           "details": details or {}})
         self.env["matjari.family.limit.request"]._notify(grant.member_id.family_id.owner_id,
             _("A family purchase requires your approval."))
         return row._summary()

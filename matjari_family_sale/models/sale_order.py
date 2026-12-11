@@ -115,7 +115,11 @@ class SaleOrder(models.Model):
         products = order._family_validate()
         return self.env["matjari.family.purchase.approval"]._request_document(
             order.family_grant_id, buyer, products, order.amount_total,
-            order._family_reference(), order._family_approval_digest())
+            order._family_reference(), order._family_approval_digest(), details={"lines": [
+                {"product_id": l.product_id.id, "name": l.product_id.display_name,
+                 "quantity": l.product_uom_qty, "unit": l.product_uom_id.name,
+                 "unit_price": l.price_unit, "discount": l.discount, "total": l.price_total}
+                for l in order.order_line if not l.display_type]})
 
     def _family_summary(self):
         self.ensure_one()

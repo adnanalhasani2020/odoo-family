@@ -204,3 +204,45 @@ class TestCommerce(TransactionCase):
         with self.assertRaises(AccessError):
             grant._reserve(buyer, self.env.company, p, 1, "category-denied")
         grant._reserve(buyer, self.env.company, q, 1, "category-allowed")
+
+    def test_single_use_document_approval(self):
+        users = self.env["res.users"]
+        owner = users.create({"name": "Approval owner", "login": "approval-owner"})
+        buyer = users.create({"name": "Approval buyer", "login": "approval-buyer"})
+        identity = self.env["matjari.phone.identity"].sudo()
+        identity._bind(owner, "+967700000087", "sms")
+        identity._bind(buyer, "+967700000088", "sms")
+        family = self.env["matjari.family"]
+        fid = family.with_user(owner)._create_family("Approvals")
+        mid = family.with_user(owner)._invite(fid, "+967700000088")
+        family.with_user(buyer)._respond(mid, True)
+        scope = self.env["matjari.family.merchant.scope"].create({
+            "company_id": self.env.company.id, "sponsor_id": owner.id, "approved": True})
+        now = fields.Datetime.now()
+        service = self.env["matjari.family.grant"]
+        gid = service.with_user(owner)._configure(mid, scope.id, str(now - timedelta(hours=1)),
+            str(now + timedelta(days=1)), 100, "all", [])
+        grant = service.browse(gid)
+        product = self.env["product.product"].create({"name": "Approval product"})
+        service.with_user(owner)._set_approval_required(gid, True)
+        approvals = self.env["matjari.family.purchase.approval"]
+        digest = "a" * 64
+        row = approvals.with_user(buyer)._request_document(grant, buyer, product, 25, "sale.order:123", digest)
+        with self.assertRaises(AccessError):
+            grant._reserve(buyer, self.env.company, product, 25, "sale.order:123", digest)
+        with self.assertRaises(AccessError):
+            approvals.with_user(buyer)._decide_purchase(row["id"], True)
+        approvals.with_user(owner)._decide_purchase(row["id"], True)
+        with self.assertRaises(AccessError):
+            grant._reserve(buyer, self.env.company, product, 26, "sale.order:123", digest)
+        with self.assertRaises(AccessError):
+            grant._reserve(buyer, self.env.company, product, 25, "sale.order:124", digest)
+        grant._reserve(buyer, self.env.company, product, 25, "sale.order:123", digest)
+        grant._settle("sale.order:123", True)
+        self.assertEqual(approvals.browse(row["id"]).state, "consumed")
+        with self.assertRaises(ValidationError):
+            grant._reserve(buyer, self.env.company, product, 25, "sale.order:123", digest)
+        second = approvals.with_user(buyer)._request_document(grant, buyer, product, 10, "sale.order:125", digest)
+        approvals.with_user(owner)._decide_purchase(second["id"], True)
+        service.with_user(owner)._set_purchase_limits(gid, 50, 3)
+        self.assertEqual(approvals.browse(second["id"]).state, "obsolete")
