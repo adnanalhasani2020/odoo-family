@@ -8,4 +8,12 @@
         <field name="interval_number">15</field>
         <field name="interval_type">minutes</field>
     </record>
+    <record id="ir_cron_family_budget_alerts" model="ir.cron">
+        <field name="name">Family: shared budget alerts</field>
+        <field name="model_id" ref="model_matjari_family_budget"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_budget_alerts()</field>
+        <field name="interval_number">15</field>
+        <field name="interval_type">minutes</field>
+    </record>
 </odoo>

@@ -115,3 +115,31 @@ class TestFamily(TransactionCase):
         next_page = service.with_user(owner)._activity(fid, page["next_before_id"])
         self.assertTrue(next_page["rows"])
         self.assertLess(next_page["rows"][0]["id"], page["rows"][-1]["id"])
+
+    def test_invitation_quota_counts_failed_and_duplicate_requests(self):
+        from datetime import timedelta
+
+        users = self.env["res.users"]
+        owner = users.create({"name": "Quota owner", "login": "family-quota-owner"})
+        member = users.create({"name": "Quota member", "login": "family-quota-member"})
+        identity = self.env["matjari.phone.identity"].sudo()
+        identity._bind(owner, "+967700000097", "sms")
+        identity._bind(member, "+967700000098", "sms")
+        service = self.env["matjari.family"].with_user(owner)
+        first = service._create_family("First")
+        second = service._create_family("Second")
+        for _ in range(8):
+            self.assertEqual(service._invite_request(first, "invalid")["error"], "invite_unavailable")
+        invite = service._invite_request(first, "+967700000098")
+        self.assertTrue(invite["id"])
+        self.assertEqual(service._invite_request(first, "+967700000098"), invite)
+        self.assertEqual(service._invite_request(second, "+967700000098")["error"], "invite_rate_limited")
+        quota = self.env["matjari.family.invite.guard"].sudo()
+        now = self.env.cr.now().replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+        for h in range(3):
+            for _ in range(10):
+                self.assertTrue(quota._consume(owner, now + timedelta(hours=h)))
+            self.assertFalse(quota._consume(owner, now + timedelta(hours=h)))
+        self.assertFalse(quota._consume(owner, now + timedelta(hours=4)))
+        self.assertTrue(quota._consume(owner, now + timedelta(days=1)))
+        self.assertTrue(quota._consume(member, now + timedelta(days=1)))

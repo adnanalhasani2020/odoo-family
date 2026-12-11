@@ -20,7 +20,7 @@ class FamilyAPI(http.Controller):
 
     @http.route("/family/v1/invite", type="jsonrpc", auth="user", methods=["POST"])
     def invite(self, family_id, phone):
-        return {"id": request.env["matjari.family"]._invite(record_id(family_id), phone)}
+        return request.env["matjari.family"]._invite_request(record_id(family_id), phone)
 
     @http.route("/family/v1/respond", type="jsonrpc", auth="user", methods=["POST"])
     def respond(self, membership_id, accept):

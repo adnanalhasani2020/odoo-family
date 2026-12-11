@@ -12,8 +12,13 @@ service, financial ledger, or checkout permission is introduced.
   Older historical grants are intentionally not backfilled.
 - Low cap: at least 80% of the individual cumulative spending cap, using existing
   reserved and posted net commitments. One notification per observed low-cap
-  episode, rearmed after a subsequent scan below the threshold. Periodic and
-  shared caps are not covered by this initial alert.
+  episode, rearmed after a subsequent scan below the threshold.
+- Individual daily, weekly and monthly caps are checked separately. Each UTC
+  calendar window has its own marker; a newly low period generates a generic
+  notification, grouping simultaneous periods into one message.
+- A second native cron scans up to 100 enabled shared budgets every 15 minutes.
+  Shared total and periodic warnings go only to the verified family owner.
+  Mixed-currency histories are skipped. No financial data is included in mail.
 - Native mail delivery depends on Odoo configuration. Generic notification text
   contains no monetary amount. No SMS or WhatsApp integration is added.
 - Expiry still blocks checkout at the exact validity boundary, independently of cron.
