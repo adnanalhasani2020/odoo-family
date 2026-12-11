@@ -75,6 +75,28 @@ class TestFamilyStockEvidence(TransactionCase):
         validator._family_validate_credit_line(line, returned_quantity)
         with self.assertRaises(ValidationError):
             validator._family_validate_credit_line(line, returned_quantity + 1)
+        if tracking:
+            # Fault injection confined to this rolled-back test database.
+            # A historical move with the right quantity but a different lot
+            # must never restore the family cap.
+            detail = returned.move_ids.move_line_ids[:1]
+            self.assertTrue(detail.lot_id)
+            original_lot = detail.lot_id
+            wrong_lot = self.env["stock.lot"].create({
+                "name": "Unrelated-%s" % tracking, "product_id": product.id,
+                "company_id": self.env.company.id})
+            detail.flush_recordset(["lot_id"])
+            self.env.cr.execute("UPDATE stock_move_line SET lot_id = %s WHERE id = %s",
+                                [wrong_lot.id, detail.id])
+            detail.invalidate_recordset(["lot_id"])
+            try:
+                with self.assertRaisesRegex(ValidationError, "Returned lot or serial"):
+                    validator._family_validate_credit_line(line, 1)
+            finally:
+                self.env.cr.execute("UPDATE stock_move_line SET lot_id = %s WHERE id = %s",
+                                    [original_lot.id, detail.id])
+                detail.invalidate_recordset(["lot_id"])
+            validator._family_validate_credit_line(line, returned_quantity)
         # Evidence validation itself never changes the financial commitment.
         self.assertEqual(order.family_grant_id._used(), order.amount_total)
 

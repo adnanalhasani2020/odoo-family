@@ -26,6 +26,6 @@ sale_stock module, especially stock validation, concurrency, multi-step routes,
 backorders, access, corrections and upgrade behavior. Static checks alone do
 not establish runtime compatibility.
 
-A native stock regression test now exercises a delegated sale, completed delivery, assigned versus completed partial return, and over-credit rejection. Additional native fixtures cover lot and serial deliveries and partial returns. Full posted credit-note accounting and negative lot substitution scenarios remain separate runtime gates.
+A native stock regression test now exercises a delegated sale, completed delivery, assigned versus completed partial return, and over-credit rejection. Additional native fixtures cover lot and serial deliveries and partial returns. The tests also inject a wrong native lot/serial ID into the completed detail in the isolated test database and verify rejection. Full posted credit-note accounting remains a separate runtime gate.
 
 Tracked returns are development-only until the real Odoo runtime gate and additional adversarial stock/accounting tests pass. No automatic refund or exchange is enabled.
