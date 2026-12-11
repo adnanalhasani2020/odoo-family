@@ -137,3 +137,17 @@ consignment or session-end stock processing are supported by this candidate.
 The availability check is not a guarantee against concurrent ordinary POS
 stock sales; native inventory contention and stock evidence mutation require
 additional review before production. Full test profile includes the addon.
+
+## Experimental untracked goods refunds and evidence protection
+
+The optional POS stock adapter reuses the native financial refund workflow.
+Before any credit, completed original picking and prior return pickings must
+match original products, units, quantities and exact direct locations.
+The new native return must be done before the cap is restored. Partial and
+full goods refunds use the same native credit and idempotency logic. Completed
+linked pickings, moves and move lines are protected; native linked stock-only
+returns cannot bypass the dedicated workflow. This is intentionally restricted
+to untracked, unpackaged, non-consignment goods in the original locations.
+Independent manual inventory adjustments are not prevented. Runtime validation,
+ordinary stock operation regression, stock contention and tracked goods are
+still required before production use.
