@@ -6,6 +6,9 @@ from odoo.exceptions import AccessError, ValidationError, UserError
 from odoo.tools import float_compare
 
 
+_CANCEL_TOKEN = object()
+
+
 LINK_FIELDS = {"family_grant_id", "family_buyer_id", "family_request_key", "family_revision"}
 ORDER_FIELDS = {"partner_id", "partner_invoice_id", "partner_shipping_id", "company_id",
                 "pricelist_id", "currency_id", "fiscal_position_id", "payment_term_id",
@@ -156,8 +159,10 @@ class SaleOrder(models.Model):
             for order in linked:
                 if "state" not in vals or vals["state"] == order.state:
                     continue
+                if order.state == "sale" and vals["state"] == "cancel" and self.env.context.get("_matjari_cancel_token") is _CANCEL_TOKEN:
+                    continue
                 if order.state == "sale" or order.state == "cancel":
-                    raise UserError(_("Confirmed or cancelled family orders cannot be reopened or cancelled in this version."))
+                    raise UserError(_("Use the native cancellation workflow; cancelled family orders cannot be reopened."))
                 if confirming:
                     reservation = self.env["matjari.family.spend"].sudo().search([
                         ("grant_id", "=", order.family_grant_id.id),
@@ -173,11 +178,7 @@ class SaleOrder(models.Model):
         linked = self.sudo().filtered("family_grant_id")
         if not linked:
             return super().action_confirm()
-        # sudo() does not turn a portal customer into merchant staff.
-        actor = self.env.user
-        if self.env.uid != SUPERUSER_ID and (not actor.has_group("sales_team.group_sale_salesman")
-                or not set(linked.company_id.ids) <= set(actor.company_ids.ids)):
-            raise AccessError(_("Only authorized merchant sales staff may confirm family orders."))
+        linked._family_check_merchant()
         linked._family_lock()
         reservations = {}
         for order in linked:
@@ -196,6 +197,51 @@ class SaleOrder(models.Model):
                 raise ValidationError(_("Native confirmation changed the reserved purchase."))
             order.family_grant_id._settle(order._family_reference(), True)
         return result
+
+    def _family_check_merchant(self):
+        actor = self.env.user
+        if self.env.uid != SUPERUSER_ID and (not actor.has_group("sales_team.group_sale_salesman")
+                or not set(self.sudo().company_id.ids) <= set(actor.company_ids.ids)):
+            raise AccessError(_("Only authorized merchant sales staff may manage family orders."))
+
+    def _family_check_cancellable(self):
+        """Conservative release: only unfulfilled service commitments."""
+        self.ensure_one()
+        order = self.sudo()
+        if (order.invoice_ids or order.transaction_ids
+                or any(line.product_id.type != "service" or line.qty_delivered
+                       for line in order.order_line if not line.display_type)
+                or ("picking_ids" in order._fields and order.picking_ids)):
+            raise UserError(_("Family orders with goods, invoices, payments or delivery require the return/refund workflow."))
+
+    def _action_cancel(self):
+        self.check_access("write")
+        linked = self.sudo().filtered("family_grant_id")
+        if not linked:
+            return super()._action_cancel()
+        linked._family_check_merchant()
+        linked._family_lock()
+        committed = linked.filtered(lambda order: order.state == "sale")
+        for order in committed:
+            order._family_check_cancellable()
+        # Only this private native workflow can authorize the state transition.
+        # A JSON-RPC caller cannot construct this in-process object.
+        result = super(SaleOrder, self.with_context(_matjari_cancel_token=_CANCEL_TOKEN))._action_cancel()
+        for order in committed:
+            order.invalidate_recordset()
+            if order.state != "cancel":
+                raise ValidationError(_("Native order cancellation did not complete."))
+            order._family_check_cancellable()
+            order.family_grant_id._release_cancelled_commitment(order._family_reference())
+        return result
+
+    def _create_invoices(self, *args, **kwargs):
+        linked = self.sudo().filtered("family_grant_id")
+        if linked:
+            linked._family_lock()
+            if any(order.state != "sale" for order in linked):
+                raise UserError(_("Only confirmed family orders may be invoiced."))
+        return super()._create_invoices(*args, **kwargs)
 
     @api.ondelete(at_uninstall=False)
     def _unlink_except_family(self):

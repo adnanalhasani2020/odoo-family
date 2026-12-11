@@ -63,3 +63,5 @@ merchant account discovery adapter, native checkout integration tests, mobile fa
 localization, and a security review. The API does not implement these external components.
 
 Static checks: `python3 checks/check_addons.py`. A GitHub Actions job runs these checks on main and version branches. These are not Odoo runtime tests.
+
+Confirmed service order cancellation: the native cancellation action restores the family cap only for orders with no invoices, payments, deliveries or stock pickings. Other cancellations/refunds remain unsupported. See docs/sale.md.

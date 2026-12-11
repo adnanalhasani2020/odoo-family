@@ -48,3 +48,18 @@ class TestFamilySale(TransactionCase):
         self.assertEqual(order.family_grant_id._used(), order.amount_total)
         with self.assertRaises(UserError):
             order.write({"state": "cancel"})
+
+        # Native cancellation of an uninvoiced, undelivered service order
+        # releases the commitment while preserving the original spend amount.
+        if order.locked:
+            order.write({"locked": False})
+        order.action_cancel()
+        self.assertEqual(order.state, "cancel")
+        self.assertEqual(order.family_grant_id._used(), 0)
+        spend = self.env["matjari.family.spend"].search([
+            ("grant_id", "=", gid), ("reference", "=", order._family_reference())])
+        self.assertEqual(spend.state, "released")
+        self.assertEqual(spend.amount, order.amount_total)
+        self.assertTrue(spend.released_at)
+        with self.assertRaises(UserError):
+            order.write({"state": "draft"})

@@ -206,6 +206,7 @@ class FamilyGrant(models.Model):
         return {"rows": [{"id": r.id, "reference": r.reference, "amount": r.amount,
                           "currency": r.currency_id.name, "state": r.state,
                           "created_at": str(r.create_date), "settled_at": str(r.settled_at or ""),
+                          "released_at": str(r.released_at or ""),
                           "products": [{"id": p.id, "name": p.display_name} for p in r.product_ids]}
                          for r in rows[:50]],
                 "next_before_id": rows[49].id if len(rows) > 50 else None}
@@ -249,6 +250,25 @@ class FamilyGrant(models.Model):
         return spend.create({"grant_id": grant.id, "reference": reference, "amount": amount,
                              "product_ids": [(6, 0, list(selected))]})
 
+    def _release_cancelled_commitment(self, reference):
+        """Private adapter hook, only after a native cancellation is proven."""
+        self.ensure_one()
+        grant = self.sudo()
+        grant.member_id.family_id._lock()
+        spend = grant.env["matjari.family.spend"].sudo().search([
+            ("grant_id", "=", grant.id), ("reference", "=", reference)], limit=1)
+        if not spend:
+            raise ValidationError(_("Purchase commitment not found."))
+        if spend.state == "released":
+            return True
+        if spend.state != "posted":
+            raise ValidationError(_("Only committed purchases can be released here."))
+        spend.write({"state": "released", "released_at": fields.Datetime.now(),
+                     "release_actor_id": self.env.uid})
+        grant._log(self.env.user, "cancel_commitment",
+                   {"reference": reference, "amount": spend.amount})
+        return True
+
     def _settle(self, reference, posted):
         """Trusted adapter settles an existing reservation, not a new purchase."""
         self.ensure_one()
@@ -282,6 +302,8 @@ class FamilySpend(models.Model):
     product_ids = fields.Many2many("product.product")
     state = fields.Selection([("reserved", "Reserved"), ("posted", "Posted"), ("released", "Released")], default="reserved", required=True)
     settled_at = fields.Datetime()
+    released_at = fields.Datetime(readonly=True)
+    release_actor_id = fields.Many2one("res.users", readonly=True, ondelete="restrict")
     _unique_reference = models.Constraint("UNIQUE(grant_id, reference)", "Checkout reference already used.")
 
 
