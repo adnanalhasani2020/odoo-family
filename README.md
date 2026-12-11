@@ -61,3 +61,5 @@ LGPL-3.0-or-later for newly written addon code.
 Production gates: installation and transaction concurrency tests, invitation rate limiting,
 merchant account discovery adapter, native checkout integration tests, mobile family UI,
 localization, and a security review. The API does not implement these external components.
+
+Static checks: `python3 checks/check_addons.py`. A GitHub Actions job runs these checks on main and version branches. These are not Odoo runtime tests.

@@ -233,17 +233,17 @@ class FamilyGrant(models.Model):
         if not selected:
             raise ValidationError(_("Empty purchase."))
         spend = grant.env["matjari.family.spend"].sudo()
-        existing = spend.search([("grant_id", "=", grant.id), ("reference", "=", reference)], limit=1)
-        if existing:
-            if existing.state == "reserved" and existing.amount == amount and set(existing.product_ids.ids) == selected:
-                return existing
-            raise ValidationError(_("Checkout reference already used."))
         now = fields.Datetime.now()
         if grant.revoked or member.state != "active" or not scope.approved or not grant.starts_at <= now < grant.ends_at:
             raise AccessError(_("Purchase permission unavailable."))
         allowed = set(grant.product_ids.ids)
         if (grant.mode == "allow" and not selected <= allowed) or (grant.mode == "deny" and selected & allowed):
             raise AccessError(_("Product not permitted."))
+        existing = spend.search([("grant_id", "=", grant.id), ("reference", "=", reference)], limit=1)
+        if existing:
+            if existing.state == "reserved" and existing.amount == amount and set(existing.product_ids.ids) == selected:
+                return existing
+            raise ValidationError(_("Checkout reference already used."))
         if float_compare(grant._used() + amount, grant.limit_amount, precision_rounding=grant.currency_id.rounding) > 0:
             raise ValidationError(_("Spending limit exceeded."))
         return spend.create({"grant_id": grant.id, "reference": reference, "amount": amount,

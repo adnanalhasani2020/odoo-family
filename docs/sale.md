@@ -8,7 +8,7 @@ the merchant company and native prices/taxes. Client prices, currencies,
 and discounts are not accepted. The request key identifies retries.
 Buyer can list their own quotations/orders via /family/v1/sale/orders.
 
-Merchant staff confirm via native sale action_confirm. The transaction
+Authorized merchant sales staff confirm via native sale action_confirm. Portal customers cannot confirm even through a sudo-enabled portal route. The transaction
 validates membership, merchant approval, allowed products, expiry and cap;
 reserves the native order total; invokes native confirmation; then settles
 the spend entry. No separate invoice or accounting model. Native invoices
@@ -16,7 +16,7 @@ use the sponsor customer. The grant and buyer references remain on sale.order.
 
 Initial conservative restrictions: one company currency, regular products
 only, no edits to commercial lines after creation, no cancellations after
-confirmation, no partial invoicing/downpayment changes, no refunds, no POS,
+confirmation, no downpayment line creation, no refunds, no POS,
 no offline approvals. A confirmed spend represents a committed sale,
 not a payment or posted accounting invoice. Native accounting invoices,
 credit notes, direct sales without family checkout, website/POS flows and

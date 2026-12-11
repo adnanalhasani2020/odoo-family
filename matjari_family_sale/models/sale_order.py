@@ -1,12 +1,12 @@
 import math
 import re
 
-from odoo import api, fields, models, _
+from odoo import api, fields, models, _, SUPERUSER_ID
 from odoo.exceptions import AccessError, ValidationError, UserError
 from odoo.tools import float_compare
 
 
-LINK_FIELDS = {"family_grant_id", "family_buyer_id", "family_request_key"}
+LINK_FIELDS = {"family_grant_id", "family_buyer_id", "family_request_key", "family_revision"}
 ORDER_FIELDS = {"partner_id", "partner_invoice_id", "partner_shipping_id", "company_id",
                 "pricelist_id", "currency_id", "fiscal_position_id", "payment_term_id",
                 "order_line", "amount_total", "amount_tax", "amount_untaxed",
@@ -173,6 +173,11 @@ class SaleOrder(models.Model):
         linked = self.sudo().filtered("family_grant_id")
         if not linked:
             return super().action_confirm()
+        # sudo() does not turn a portal customer into merchant staff.
+        actor = self.env.user
+        if self.env.uid != SUPERUSER_ID and (not actor.has_group("sales_team.group_sale_salesman")
+                or not set(linked.company_id.ids) <= set(actor.company_ids.ids)):
+            raise AccessError(_("Only authorized merchant sales staff may confirm family orders."))
         linked._family_lock()
         reservations = {}
         for order in linked:
