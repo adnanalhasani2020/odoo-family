@@ -26,3 +26,5 @@ and exercise the entire flow in a disposable Odoo 20 database with the native
 sale_stock module, especially stock validation, concurrency, multi-step routes,
 backorders, access, corrections and upgrade behavior. Static checks alone do
 not establish runtime compatibility.
+
+A native stock regression test now exercises a delegated sale, completed delivery, assigned versus completed partial return, and over-credit rejection. It does not claim to test tracked lots/serials or the full posted credit-note accounting sequence; those remain separate runtime gates.

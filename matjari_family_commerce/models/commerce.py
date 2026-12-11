@@ -4,7 +4,7 @@ from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tools import float_compare
 
-from .limits import period_domain, period_values, period_summary, check_periods
+from .limits import period_domain, period_values, period_summary, check_periods, commitment_total
 
 
 def amount_value(value, currency):
@@ -90,10 +90,9 @@ class FamilyGrant(models.Model):
 
     def _used(self, period=None, now=None):
         self.ensure_one()
-        rows = self.env["matjari.family.spend"].sudo().search([
-            ("grant_id", "=", self.id), ("state", "in", ["reserved", "posted"])]
-            + period_domain(period, now or self.env.cr.now()))
-        return self.currency_id.round(sum(row.amount - row.refunded_amount for row in rows))
+        domain = [("grant_id", "=", self.id), ("state", "in", ["reserved", "posted"])]
+        domain += period_domain(period, now or self.env.cr.now())
+        return commitment_total(self.env["matjari.family.spend"], domain, self.currency_id)
 
     @api.model
     def _set_periodic_limits(self, grant_id, limits):
@@ -261,7 +260,7 @@ class FamilyGrant(models.Model):
         if self.per_purchase_limit and float_compare(amount, self.per_purchase_limit,
                 precision_rounding=self.currency_id.rounding) > 0:
             raise ValidationError(_("Per-purchase limit exceeded."))
-        if self._purchase_limits_summary()["daily_remaining_count"] == 0:
+        if self.daily_purchase_count and self._purchase_limits_summary()["daily_remaining_count"] == 0:
             raise ValidationError(_("Daily purchase count exceeded."))
 
     @api.model
@@ -375,14 +374,72 @@ class FamilyGrant(models.Model):
             if not self.env["matjari.family.member"].sudo().search_count([
                 ("family_id", "=", family.id), ("user_id", "=", actor.id), ("state", "=", "active")]):
                 raise AccessError(_("Family not available."))
-        return [{"id": g.id, "membership_id": g.member_id.id, "merchant": g.company_id.name,
-                 "currency": g.currency_id.name, "limit": g.limit_amount, "used": g._used(),
+        now = fields.Datetime.now()
+        return [g._mobile_summary(now) for g in self.sudo().search(domain)]
+
+    def _mobile_summary(self, now):
+        self.ensure_one()
+        g = self
+        used = g._used()
+        remaining = g.currency_id.round(max(0, g.limit_amount - used))
+        single = g._single_purchase_summary()
+        member = g.member_id
+        owner = member.family_id.owner_id
+        identities = self.env["matjari.phone.identity"].sudo()
+        if g.revoked or member.family_id.archived or member.state != "active":
+            status = "revoked"
+        elif not g.scope_id.approved:
+            status = "merchant_unapproved"
+        elif (not owner.active or not member.user_id.active or
+              identities.search_count([("user_id", "in", (owner | member.user_id).ids)]) != 2):
+            status = "account_unavailable"
+        elif g.currency_id != g.company_id.currency_id:
+            status = "currency_changed"
+        elif now >= g.ends_at:
+            status = "expired"
+        elif now < g.starts_at:
+            status = "not_started"
+        elif not single["available"]:
+            status = "single_purchase_unavailable"
+        elif not remaining:
+            status = "limit_exhausted"
+        else:
+            status = "active"
+        # Display status only, never an authorization for a particular basket.
+        return {"id": g.id, "membership_id": member.id, "merchant": g.company_id.name,
+                 "scope_id": g.scope_id.id, "company_id": g.company_id.id,
+                 "currency": g.currency_id.name, "limit": g.limit_amount, "used": used,
+                 "remaining": remaining, "status": status, "checkout_authorized": False,
                  "periods": period_summary(g), "period_timezone": "UTC",
                  "purchase_limits": g._purchase_limits_summary(), "purchase_rules": g._purchase_rules_summary(), "require_purchase_approval": g.require_purchase_approval,
-                 "single_purchase": g._single_purchase_summary(),
+                 "single_purchase": single,
                  "starts_at": str(g.starts_at), "ends_at": str(g.ends_at), "mode": g.mode,
                  "products": g.product_ids.ids, "revoked": g.revoked, "merchant_approved": g.scope_id.approved}
-                for g in self.sudo().search(domain)]
+
+    @api.model
+    def _policy_history(self, grant_id, before_id=None):
+        actor = self.env["matjari.family"]._actor()
+        grant = self.sudo().search([("id", "=", grant_id),
+            ("member_id.family_id.owner_id", "=", actor.id)], limit=1)
+        if not grant:
+            raise AccessError(_("Permission not available."))
+        if before_id is not None and (type(before_id) is not int or not 0 < before_id <= 2147483647):
+            raise ValidationError(_("Invalid activity cursor."))
+        domain = [("grant_id", "=", grant.id)]
+        if before_id is not None:
+            domain.append(("id", "<", before_id))
+        rows = self.env["matjari.family.grant.audit"].sudo().search(domain, order="id desc", limit=51)
+        import json
+        result = []
+        for row in rows[:50]:
+            try:
+                details = json.loads(row.details or "{}")
+            except (TypeError, ValueError):
+                details = {}
+            result.append({"id": row.id, "event": row.event,
+                           "actor": row.actor_id.name, "created_at": str(row.create_date),
+                           "details": details if isinstance(details, dict) else {}})
+        return {"rows": result, "next_before_id": rows[49].id if len(rows) > 50 else None}
 
     @api.model
     def _history(self, grant_id, before_id=None):

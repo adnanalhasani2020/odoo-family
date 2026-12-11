@@ -16,7 +16,7 @@ class AccountMove(models.Model):
         unit = line.product_uom_id
         # Deliberately exclude tracking, dropship, multi-company and exchanges
         # until those native workflows have their own integration tests.
-        if product.tracking != "none":
+        if product.tracking not in (False, "none"):
             raise ValidationError(_("Tracked products require a reviewed return workflow."))
         delivered = line.move_ids.filtered(lambda m: m.state == "done"
             and m.location_dest_id.usage == "customer"
