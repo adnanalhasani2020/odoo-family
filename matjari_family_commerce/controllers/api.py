@@ -99,3 +99,8 @@ class FamilyCommerceAPI(http.Controller):
         return request.env["matjari.family.spend"]._family_report(
             record_id(family_id), start_date, end_date, optional(membership_id),
             optional(company_id), optional(product_id), optional(before_id))
+
+    @http.route("/family/v1/commerce/grant/single_purchase", type="jsonrpc", auth="user", methods=["POST"])
+    def single_purchase(self, grant_id, enabled, rearm=False):
+        return request.env["matjari.family.grant"]._set_single_purchase(
+            record_id(grant_id), enabled, rearm)

@@ -255,3 +255,37 @@ class TestCommerce(TransactionCase):
         approvals.with_user(owner)._decide_purchase(second["id"], True)
         service.with_user(owner)._set_purchase_limits(gid, 50, 3)
         self.assertEqual(approvals.browse(second["id"]).state, "obsolete")
+
+    def test_single_purchase_grant(self):
+        users = self.env["res.users"]
+        owner = users.create({"name": "Single owner", "login": "single-owner"})
+        buyer = users.create({"name": "Single buyer", "login": "single-buyer"})
+        identity = self.env["matjari.phone.identity"].sudo()
+        identity._bind(owner, "+967700000089", "sms")
+        identity._bind(buyer, "+967700000090", "sms")
+        family = self.env["matjari.family"]
+        fid = family.with_user(owner)._create_family("Single purchase")
+        mid = family.with_user(owner)._invite(fid, "+967700000090")
+        family.with_user(buyer)._respond(mid, True)
+        scope = self.env["matjari.family.merchant.scope"].create({
+            "company_id": self.env.company.id, "sponsor_id": owner.id, "approved": True})
+        now = fields.Datetime.now()
+        service = self.env["matjari.family.grant"]
+        gid = service.with_user(owner)._configure(mid, scope.id, str(now - timedelta(hours=1)),
+            str(now + timedelta(days=1)), 100, "all", [])
+        grant = service.browse(gid)
+        product = self.env["product.product"].create({"name": "Single product"})
+        service.with_user(owner)._set_single_purchase(gid, True)
+        grant._reserve(buyer, self.env.company, product, 20, "single-first")
+        with self.assertRaises(ValidationError):
+            grant._reserve(buyer, self.env.company, product, 20, "single-second")
+        grant._settle("single-first", False)
+        grant._reserve(buyer, self.env.company, product, 20, "single-third")
+        grant._settle("single-third", True)
+        grant._release_cancelled_commitment("single-third")
+        with self.assertRaises(ValidationError):
+            grant._reserve(buyer, self.env.company, product, 20, "single-fourth")
+        with self.assertRaises(AccessError):
+            service.with_user(buyer)._set_single_purchase(gid, True, True)
+        service.with_user(owner)._set_single_purchase(gid, True, True)
+        grant._reserve(buyer, self.env.company, product, 20, "single-fifth")

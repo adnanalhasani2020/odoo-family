@@ -68,6 +68,8 @@ class FamilyGrant(models.Model):
     mode = fields.Selection([("all", "All"), ("allow", "Only selected"), ("deny", "Except selected")], required=True)
     product_ids = fields.Many2many("product.product", string="Selected products")
     require_purchase_approval = fields.Boolean(default=False)
+    single_purchase_only = fields.Boolean(default=False)
+    single_purchase_consumed = fields.Boolean(default=False, readonly=True, copy=False)
     schedule = fields.Json(default=dict)
     category_mode = fields.Selection([("all", "All categories"), ("allow", "Only categories"),
         ("deny", "Except categories")], default="all", required=True)
@@ -106,6 +108,37 @@ class FamilyGrant(models.Model):
         grant._log(actor, "periodic_limits", vals)
         grant.write(vals)
         return period_summary(grant)
+
+    @api.model
+    def _set_single_purchase(self, grant_id, enabled, rearm=False):
+        actor = self.env["matjari.family"]._actor()
+        if type(enabled) is not bool or type(rearm) is not bool or (rearm and not enabled):
+            raise ValidationError(_("Invalid single-purchase policy."))
+        grant = self.sudo().search([("id", "=", grant_id),
+            ("member_id.family_id.owner_id", "=", actor.id)], limit=1)
+        if not grant:
+            raise AccessError(_("Permission unavailable."))
+        grant.member_id.family_id._lock()
+        grant.invalidate_recordset()
+        if grant.revoked or grant.member_id.state != "active" or grant.member_id.family_id.archived:
+            raise ValidationError(_("Active permission required."))
+        if self.env["matjari.family.spend"].sudo().search_count([
+                ("grant_id", "=", grant.id), ("state", "=", "reserved")], limit=1):
+            raise ValidationError(_("Resolve pending purchases before changing single-purchase policy."))
+        if grant.single_purchase_only != enabled or rearm:
+            vals = {"single_purchase_only": enabled}
+            if rearm or (enabled and not grant.single_purchase_only):
+                vals["single_purchase_consumed"] = False
+            grant._log(actor, "single_purchase_policy", vals)
+            grant.write(vals)
+        return grant._single_purchase_summary()
+
+    def _single_purchase_summary(self):
+        self.ensure_one()
+        pending = bool(self.env["matjari.family.spend"].sudo().search_count([
+            ("grant_id", "=", self.id), ("state", "=", "reserved")], limit=1))
+        return {"enabled": self.single_purchase_only, "consumed": self.single_purchase_consumed,
+                "available": not self.single_purchase_only or (not self.single_purchase_consumed and not pending)}
 
     @api.model
     def _set_approval_required(self, grant_id, required):
@@ -223,6 +256,8 @@ class FamilyGrant(models.Model):
 
     def _check_purchase_limits(self, amount):
         self.ensure_one()
+        if self.single_purchase_only and not self._single_purchase_summary()["available"]:
+            raise ValidationError(_("Single-purchase permission already used or reserved."))
         if self.per_purchase_limit and float_compare(amount, self.per_purchase_limit,
                 precision_rounding=self.currency_id.rounding) > 0:
             raise ValidationError(_("Per-purchase limit exceeded."))
@@ -344,6 +379,7 @@ class FamilyGrant(models.Model):
                  "currency": g.currency_id.name, "limit": g.limit_amount, "used": g._used(),
                  "periods": period_summary(g), "period_timezone": "UTC",
                  "purchase_limits": g._purchase_limits_summary(), "purchase_rules": g._purchase_rules_summary(), "require_purchase_approval": g.require_purchase_approval,
+                 "single_purchase": g._single_purchase_summary(),
                  "starts_at": str(g.starts_at), "ends_at": str(g.ends_at), "mode": g.mode,
                  "products": g.product_ids.ids, "revoked": g.revoked, "merchant_approved": g.scope_id.approved}
                 for g in self.sudo().search(domain)]
@@ -499,6 +535,9 @@ class FamilyGrant(models.Model):
         if spend.state != "reserved":
             raise ValidationError(_("Reservation already settled."))
         spend.write({"state": target, "settled_at": fields.Datetime.now()})
+        if posted and grant.single_purchase_only:
+            grant.write({"single_purchase_consumed": True})
+            grant._log(self.env.user, "single_purchase_consumed", {"reference": reference})
         if posted:
             grant.member_id.family_id._notify_users(grant.member_id.user_id | grant.member_id.family_id.owner_id,
                 _("A family purchase has been committed."))

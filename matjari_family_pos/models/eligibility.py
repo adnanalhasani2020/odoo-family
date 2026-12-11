@@ -31,6 +31,8 @@ class FamilyGrant(models.Model):
             if any(not (p.pos_categ_ids & categories) for p in products):
                 raise ValidationError(_("Product category unavailable in this point of sale."))
         caps = [grant.limit_amount - grant._used()]
+        if not grant._single_purchase_summary()["available"]:
+            caps.append(0)
         limits = grant._purchase_limits_summary()
         if limits["per_purchase_limit"] is not None:
             caps.append(limits["per_purchase_limit"])
