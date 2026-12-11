@@ -84,3 +84,34 @@ class TestCommerce(TransactionCase):
             grants[1]._reserve(two, self.env.company, p, 41, "shared-2")
         grants[1]._reserve(two, self.env.company, p, 40, "shared-3")
         self.assertEqual(budget.with_user(owner)._get_budget(fid, scope.id)["remaining"], 0)
+
+    def test_limit_increase_consent(self):
+        users = self.env["res.users"]
+        owner = users.create({"name": "Request owner", "login": "request-owner"})
+        buyer = users.create({"name": "Request buyer", "login": "request-buyer"})
+        identity = self.env["matjari.phone.identity"].sudo()
+        identity._bind(owner, "+967700000041", "sms")
+        identity._bind(buyer, "+967700000042", "sms")
+        family = self.env["matjari.family"]
+        fid = family.with_user(owner)._create_family("Requests")
+        mid = family.with_user(owner)._invite(fid, "+967700000042")
+        family.with_user(buyer)._respond(mid, True)
+        scope = self.env["matjari.family.merchant.scope"].create({
+            "company_id": self.env.company.id, "sponsor_id": owner.id, "approved": True})
+        now = fields.Datetime.now()
+        grants = self.env["matjari.family.grant"]
+        gid = grants.with_user(owner)._configure(mid, scope.id, str(now - timedelta(hours=1)),
+            str(now + timedelta(days=2)), 100, "all", [])
+        grant = grants.browse(gid)
+        requests = self.env["matjari.family.limit.request"]
+        row = requests.with_user(buyer)._submit(gid, "total", 150, "Need groceries")
+        self.assertEqual(grant.limit_amount, 100)
+        with self.assertRaises(AccessError):
+            requests.with_user(buyer)._decide(row["id"], True)
+        requests.with_user(owner)._decide(row["id"], True)
+        self.assertEqual(grant.limit_amount, 150)
+        with self.assertRaises(ValidationError):
+            requests.with_user(owner)._decide(row["id"], True)
+        second = requests.with_user(buyer)._submit(gid, "total", 200)
+        grants.with_user(owner)._revoke(gid)
+        self.assertEqual(requests.browse(second["id"]).state, "obsolete")

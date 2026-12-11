@@ -4,3 +4,4 @@ grant_admin,grant.admin,model_matjari_family_grant,base.group_system,1,0,0,0
 spend_admin,spend.admin,model_matjari_family_spend,base.group_system,1,0,0,0
 grant_audit_admin,grant.audit.admin,model_matjari_family_grant_audit,base.group_system,1,0,0,0
 budget_admin,budget.admin,model_matjari_family_budget,base.group_system,1,0,0,0
+limit_request_admin,limit.request.admin,model_matjari_family_limit_request,base.group_system,1,0,0,0

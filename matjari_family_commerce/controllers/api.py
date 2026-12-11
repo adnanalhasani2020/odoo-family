@@ -46,3 +46,20 @@ class FamilyCommerceAPI(http.Controller):
     def budget_periods(self, family_id, scope_id, limits):
         return request.env["matjari.family.budget"]._set_periodic_limits(
             record_id(family_id), record_id(scope_id), limits)
+
+    @http.route("/family/v1/commerce/limit_requests", type="jsonrpc", auth="user", methods=["POST"])
+    def limit_requests(self, before_id=None):
+        return request.env["matjari.family.limit.request"]._list_requests(
+            record_id(before_id) if before_id is not None else None)
+
+    @http.route("/family/v1/commerce/limit_requests/submit", type="jsonrpc", auth="user", methods=["POST"])
+    def submit_limit_request(self, grant_id, kind, proposed, reason=""):
+        return request.env["matjari.family.limit.request"]._submit(record_id(grant_id), kind, proposed, reason)
+
+    @http.route("/family/v1/commerce/limit_requests/decide", type="jsonrpc", auth="user", methods=["POST"])
+    def decide_limit_request(self, request_id, accept):
+        return request.env["matjari.family.limit.request"]._decide(record_id(request_id), accept)
+
+    @http.route("/family/v1/commerce/limit_requests/withdraw", type="jsonrpc", auth="user", methods=["POST"])
+    def withdraw_limit_request(self, request_id):
+        return request.env["matjari.family.limit.request"]._withdraw(record_id(request_id))
