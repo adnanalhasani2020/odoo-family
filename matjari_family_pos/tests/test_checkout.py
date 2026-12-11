@@ -72,3 +72,37 @@ class TestFamilyPosCheckout(CommonPosTest):
         self.assertEqual(grant._used(), 0)
         with self.assertRaises(AccessError):
             self.env["pos.order"].with_user(buyer)._family_pos_consent(order.id, info["code"])
+
+    def test_decline_and_history(self):
+        owner, buyer, grant, order = self._fixture()
+        info = order.action_family_pos_prepare(grant.id)
+        member = self.env["pos.order"].with_user(buyer)
+        sponsor = self.env["pos.order"].with_user(owner)
+        with self.assertRaises(AccessError):
+            sponsor._family_pos_decline(order.id, info["code"])
+        preview = member._family_pos_consent(order.id, info["code"])
+        member._family_pos_consent(order.id, info["code"], preview["digest"])
+        self.assertEqual(member._family_pos_decline(order.id, info["code"])["state"], "declined")
+        self.assertEqual(grant._used(), 0)
+        self.assertEqual(member._family_pos_history()["rows"][0]["state"], "declined")
+        self.assertEqual(sponsor._family_pos_history()["rows"][0]["id"], order.id)
+        self.assertNotIn("code", member._family_pos_history()["rows"][0])
+        with self.assertRaises(AccessError):
+            member._family_pos_consent(order.id, info["code"])
+        with self.assertRaises(ValidationError):
+            order.action_family_pos_finalize()
+        order.action_family_pos_abort()
+        self.assertEqual(order.state, "cancel")
+
+    def test_linked_order_refund_is_blocked(self):
+        owner, buyer, grant, order = self._fixture()
+        info = order.action_family_pos_prepare(grant.id)
+        member = self.env["pos.order"].with_user(buyer)
+        preview = member._family_pos_consent(order.id, info["code"])
+        member._family_pos_consent(order.id, info["code"], preview["digest"])
+        order.action_family_pos_finalize()
+        with self.assertRaises(UserError):
+            order.refund()
+        with self.assertRaises(UserError):
+            self.env["pos.order.line"]._family_guard_refund_sources(order.lines)
+        self.assertEqual(grant._used(), order.amount_total)

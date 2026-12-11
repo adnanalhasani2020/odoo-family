@@ -31,7 +31,7 @@ class PosOrder(models.Model):
     family_pos_digest = fields.Char(readonly=True, copy=False, groups="point_of_sale.group_pos_manager")
     family_pos_expires = fields.Datetime(readonly=True, copy=False, groups="point_of_sale.group_pos_manager")
     family_pos_status = fields.Selection([("pending", "Awaiting member"), ("accepted", "Accepted"),
-        ("committed", "Committed"), ("cancelled", "Cancelled")], readonly=True, copy=False,
+        ("committed", "Committed"), ("declined", "Declined"), ("cancelled", "Cancelled")], readonly=True, copy=False,
         groups="point_of_sale.group_pos_manager")
     family_pos_revision = fields.Integer(default=0, readonly=True, copy=False)
 
@@ -180,6 +180,47 @@ class PosOrder(models.Model):
         return dict(summary, digest=current, state=order.family_pos_status,
                     expires_at=str(order.family_pos_expires), reserved=False)
 
+    @api.model
+    def _family_pos_decline(self, order_id, code):
+        order = self._family_pos_member_order(order_id, code)
+        if order.state != "draft" or order.payment_ids:
+            raise ValidationError(_("Only an unpaid checkout can be declined."))
+        # Keep the native draft locked until a manager cancels it.
+        super(PosOrder, order).write({"family_pos_status": "declined", "family_pos_secret": False})
+        return {"id": order.id, "state": "declined", "reserved": False}
+
+    @api.model
+    def _family_pos_history(self, before_id=None):
+        actor = self.env["matjari.family"]._actor()
+        domain = [("family_pos_grant_id", "!=", False), "|",
+                  ("family_pos_buyer_id", "=", actor.id),
+                  ("family_pos_grant_id.member_id.family_id.owner_id", "=", actor.id)]
+        if before_id is not None:
+            domain.append(("id", "<", before_id))
+        orders = self.sudo().search(domain, limit=51, order="id desc")
+        now = fields.Datetime.now()
+        rows = []
+        for order in orders[:50]:
+            state = order.family_pos_status
+            if state in ("pending", "accepted") and order.family_pos_expires <= now:
+                state = "expired"
+            rows.append({"id": order.id, "state": state, "merchant": order.company_id.name,
+                         "currency": order.currency_id.name, "amount": order.amount_total,
+                         "created_at": str(order.create_date),
+                         "expires_at": str(order.family_pos_expires or ""),
+                         "grant_id": order.family_pos_grant_id.id,
+                         "native_order_state": order.state})
+        return {"rows": rows, "next_before_id": orders[49].id if len(orders) > 50 else None}
+
+    def _refund(self):
+        # Until native POS refund accounting and cap release are implemented,
+        # never allow a standard refund to bypass the family workflow.
+        self.check_access("read")
+        self._family_pos_lock()
+        if self.sudo().filtered("family_pos_status"):
+            raise UserError(_("Family POS refunds require the dedicated correction workflow."))
+        return super()._refund()
+
     def action_family_pos_finalize(self):
         self.ensure_one()
         self._family_pos_manager()
@@ -222,7 +263,7 @@ class PosOrder(models.Model):
         self._family_pos_manager()
         order = self.sudo()
         order._family_pos_lock()
-        if order.family_pos_status not in ("pending", "accepted") or order.state != "draft" or order.payment_ids:
+        if order.family_pos_status not in ("pending", "accepted", "declined") or order.state != "draft" or order.payment_ids:
             raise ValidationError(_("Only unpaid pending family drafts can be cancelled."))
         order.with_context(_family_pos_token=_TOKEN, active_ids=order.ids).action_pos_order_cancel()
         order.invalidate_recordset()
@@ -265,17 +306,33 @@ class PosOrder(models.Model):
 class PosOrderLine(models.Model):
     _inherit = "pos.order.line"
 
+    @api.model
+    def _family_guard_refund_sources(self, sources):
+        orders = sources.sudo().order_id
+        orders._family_pos_lock()
+        if orders.filtered("family_pos_status"):
+            raise UserError(_("Refunding a family POS order requires the dedicated correction workflow."))
+
     @api.model_create_multi
     def create(self, vals_list):
-        orders = self.env["pos.order"].browse([v["order_id"] for v in vals_list if v.get("order_id")])
+        defaults = self.default_get(["order_id", "refunded_orderline_id"])
+        effective = [dict(defaults, **vals) for vals in vals_list]
+        orders = self.env["pos.order"].browse([v["order_id"] for v in effective if v.get("order_id")])
         orders._family_pos_guard()
-        return super().create(vals_list)
+        self._family_guard_refund_sources(self.browse([
+            v["refunded_orderline_id"] for v in effective if v.get("refunded_orderline_id")]))
+        lines = super().create(vals_list)
+        lines.order_id._family_pos_guard()
+        self._family_guard_refund_sources(lines.refunded_orderline_id)
+        return lines
 
     def write(self, vals):
         if LINE_FIELDS & set(vals):
             self.check_access("write")
             orders = self.order_id | self.env["pos.order"].browse(vals.get("order_id") or [])
             orders._family_pos_guard()
+            sources = self.refunded_orderline_id | self.browse(vals.get("refunded_orderline_id") or [])
+            self._family_guard_refund_sources(sources)
         return super().write(vals)
 
     @api.ondelete(at_uninstall=False)

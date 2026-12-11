@@ -54,3 +54,20 @@ especially POS sync, session closure, invoice generation and other addons.
 Native ordinary POS sales are not converted into family orders.
 The earlier preview-only description refers to the eligibility endpoint;
 this experimental checkout path is not production validated.
+
+## Member refusal and order history
+
+The authenticated intended buyer can POST /family/v1/pos/checkout/decline with
+order_id and the original challenge code, before expiry and while pending or
+accepted. Decline clears the challenge and prevents finalization; no cap is
+reserved. The manager must cancel the native unpaid draft using the existing
+abort action. A previous per-purchase owner approval does not override refusal.
+
+POST /family/v1/pos/checkout/history (before_id optional) returns up to 50
+native linked order summaries to the verified buyer or sponsor only, including
+expired display state. No challenge, secret hash or invoice details are returned.
+
+Standard refunds explicitly referencing a linked POS order/line are blocked
+until the dedicated native refund and cap-credit workflow exists. Ordinary POS
+orders remain eligible for ordinary refunds. This restriction does not implement
+accounting reversals or prohibit unrelated manual accounting documents.

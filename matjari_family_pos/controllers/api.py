@@ -16,3 +16,12 @@ class FamilyPosAPI(http.Controller):
     @http.route("/family/v1/pos/checkout/accept", type="jsonrpc", auth="user", methods=["POST"])
     def checkout_accept(self, order_id, code, digest):
         return request.env["pos.order"]._family_pos_consent(record_id(order_id), code, digest)
+
+    @http.route("/family/v1/pos/checkout/decline", type="jsonrpc", auth="user", methods=["POST"])
+    def checkout_decline(self, order_id, code):
+        return request.env["pos.order"]._family_pos_decline(record_id(order_id), code)
+
+    @http.route("/family/v1/pos/checkout/history", type="jsonrpc", auth="user", methods=["POST"])
+    def checkout_history(self, before_id=None):
+        return request.env["pos.order"]._family_pos_history(
+            record_id(before_id) if before_id is not None else None)
