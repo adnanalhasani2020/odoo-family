@@ -40,8 +40,9 @@ class PosOrder(models.Model):
 
     def _family_pos_snapshot(self):
         summary, digest = super()._family_pos_snapshot()
-        tracked = self.lines.filtered(lambda l: l.product_id.tracking)
-        if tracked:
+        goods = self.lines.filtered(lambda l: l.product_id.type != "service")
+        tracked = goods.filtered(lambda l: l.product_id.tracking)
+        if goods:
             identity = []
             for line in tracked.sorted("id"):
                 keys = self._family_pos_line_stock_keys(line)
@@ -52,8 +53,12 @@ class PosOrder(models.Model):
                 if row["id"] in by_id:
                     row.update({"lot_id": by_id[row["id"]]["lot_id"],
                                 "lot_name": by_id[row["id"]]["lot_name"]})
+            source = self.picking_type_id.default_location_src_id
+            destination = (self.partner_id.property_stock_customer
+                           or self.picking_type_id.default_location_dest_id)
             digest = hashlib.sha256(json.dumps({"base": digest, "lots": identity,
-                "source": self.picking_type_id.default_location_src_id.id},
+                "source": source.id, "destination": destination.id,
+                "operation_type": self.picking_type_id.id},
                 sort_keys=True).encode()).hexdigest()
         return summary, digest
 
@@ -134,7 +139,19 @@ class PosOrder(models.Model):
 
     def _family_pos_validate_delivery(self):
         super()._family_pos_validate_delivery()
-        self._family_pos_stock_evidence()
+        source = self.picking_type_id.default_location_src_id
+        destination = (self.partner_id.property_stock_customer
+                       or self.picking_type_id.default_location_dest_id)
+        self._family_pos_stock_evidence(source=source, destination=destination)
+        # Native POS may force quantities; never settle if its own operation
+        # leaves a negative balance on the exact approved stock dimensions.
+        goods = self.lines.filtered(lambda l: l.product_id.type != "service")
+        quant = self.env["stock.quant"].sudo().with_company(self.company_id)
+        for product, lot in self._family_pos_line_stock_keys(goods):
+            available = quant._get_available_quantity(product, source, lot_id=lot,
+                                                       strict=True, allow_negative=True)
+            if product.uom_id.compare(available, 0) < 0:
+                raise ValidationError(_("Native delivery left insufficient stock."))
 
     def _family_pos_validate_refund_products(self, previous):
         self.ensure_one()

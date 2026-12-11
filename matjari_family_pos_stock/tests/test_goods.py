@@ -61,6 +61,20 @@ class TestFamilyPosGoods(CommonPosTest):
         order, _ = self.create_backend_pos_order({
             "pos_config": config, "order_data": {"partner_id": owner.partner_id.id},
             "line_data": lines})
+        if tracking:
+            pack = order.lines[:1].pack_lot_ids
+            original_name = pack.lot_name
+            pack.lot_name = "unknown-lot"
+            with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                order.action_family_pos_prepare(gid)
+            pack.lot_name = original_name
+            if tracking == "serial":
+                duplicate = order.lines[-1:].pack_lot_ids
+                original_second = duplicate.lot_name
+                duplicate.lot_name = original_name
+                with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                    order.action_family_pos_prepare(gid)
+                duplicate.lot_name = original_second
         info = order.action_family_pos_prepare(gid)
         member = self.env["pos.order"].with_user(buyer)
         preview = member._family_pos_consent(order.id, info["code"])
@@ -70,6 +84,16 @@ class TestFamilyPosGoods(CommonPosTest):
                 order.lines[:1].pack_lot_ids.write({"lot_name": "substituted"})
         member._family_pos_consent(order.id, info["code"], preview["digest"])
         self.assertEqual(quant._get_available_quantity(product, source), 5)
+        # A competing native stock reduction after consent must be detected
+        # before any financial commitment; restore synthetic fixture afterwards.
+        if not tracking:
+            quant._update_available_quantity(product, source, -4)
+            with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                order.action_family_pos_finalize()
+            self.assertFalse(order.payment_ids)
+            self.assertFalse(order.account_move)
+            self.assertEqual(grant._used(), 0)
+            quant._update_available_quantity(product, source, 4)
         order.action_family_pos_finalize()
         self.assertEqual(order.picking_ids.state, "done")
         self.assertEqual(order.picking_ids.move_ids.quantity, 2)
