@@ -1,9 +1,9 @@
 {
     "name": "Matjari Family",
-    "version": "20.0.1.2.0",
+    "version": "20.0.1.3.0",
     "summary": "Verified family membership and consent",
     "license": "LGPL-3",
-    "depends": ["matjari_phone_identity"],
+    "depends": ["matjari_phone_identity", "mail"],
     "data": ["security/ir.access.csv", "views/family.xml"],
     "application": True,
     "installable": True,

@@ -298,6 +298,7 @@ class FamilyGrant(models.Model):
         else:
             grant = self.sudo().create(dict(values, member_id=member.id, scope_id=scope.id, currency_id=currency.id))
             grant._log(actor, "create", values)
+        family._notify_users(member.user_id, _("Your family purchase permission has changed."))
         return grant.id
 
     def _log(self, actor, event, values=None):
@@ -324,6 +325,7 @@ class FamilyGrant(models.Model):
         if not grant.revoked:
             grant._log(actor, "revoke")
             grant.write({"revoked": True})
+            grant.member_id.family_id._notify_users(grant.member_id.user_id, _("Your family purchase permission was revoked."))
         return True
 
     @api.model
@@ -455,6 +457,8 @@ class FamilyGrant(models.Model):
             spend.write({"refunded_amount": amount})
             grant._log(self.env.user, "native_credit",
                        {"reference": reference, "document": document_reference, "credited_total": amount})
+            grant.member_id.family_id._notify_users(grant.member_id.user_id | grant.member_id.family_id.owner_id,
+                _("A credit was applied to a family purchase."))
         return spend
 
     def _release_cancelled_commitment(self, reference):
@@ -474,6 +478,8 @@ class FamilyGrant(models.Model):
                      "release_actor_id": self.env.uid})
         grant._log(self.env.user, "cancel_commitment",
                    {"reference": reference, "amount": spend.amount})
+        grant.member_id.family_id._notify_users(grant.member_id.user_id | grant.member_id.family_id.owner_id,
+            _("A family purchase was cancelled."))
         return True
 
     def _settle(self, reference, posted):
@@ -493,6 +499,9 @@ class FamilyGrant(models.Model):
         if spend.state != "reserved":
             raise ValidationError(_("Reservation already settled."))
         spend.write({"state": target, "settled_at": fields.Datetime.now()})
+        if posted:
+            grant.member_id.family_id._notify_users(grant.member_id.user_id | grant.member_id.family_id.owner_id,
+                _("A family purchase has been committed."))
         return True
 
 

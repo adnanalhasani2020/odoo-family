@@ -10,8 +10,8 @@
         <field name="name">matjari.family.form</field>
         <field name="model">matjari.family</field>
         <field name="arch" type="xml">
-            <form create="0" edit="0" delete="0"><sheet><group><field name="name"/><field name="owner_id"/></group>
-            <field name="member_ids"><list><field name="user_id"/><field name="state"/></list></field>
+            <form create="0" edit="0" delete="0"><sheet><group><field name="name"/><field name="owner_id"/><field name="archived"/></group>
+            <field name="member_ids"><list><field name="user_id"/><field name="relationship"/><field name="state"/></list></field>
             </sheet></form>
         </field>
     </record>

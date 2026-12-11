@@ -57,11 +57,7 @@ class FamilyLimitRequest(models.Model):
             raise ValidationError(_("Active verified purchase permission required."))
 
     def _notify(self, recipient, message):
-        # Native Odoo notification; no new delivery engine or private financial
-        # details in email. The recipient opens the authenticated family API.
-        if recipient.active:
-            self.env["mail.thread"].sudo().with_context(mail_notify_force_send=False).message_notify(
-                partner_ids=recipient.partner_id.ids, subject=_("Family permissions"), body=message)
+        self.env["matjari.family"]._notify_users(recipient, message)
 
     @api.model
     def _submit(self, grant_id, kind, proposed, reason=""):

@@ -46,6 +46,15 @@ class Family(models.Model):
         })
 
     @api.model
+    def _notify_users(self, recipients, message):
+        """Reuse native mail; no monetary information in notification text."""
+        recipients = recipients.sudo().filtered("active")
+        partners = recipients.partner_id
+        if partners:
+            self.env["mail.thread"].sudo().with_context(mail_notify_force_send=False).message_notify(
+                partner_ids=partners.ids, subject=_("Family activity"), body=message)
+
+    @api.model
     def _create_family(self, name):
         actor = self._actor()
         if not isinstance(name, str) or not name.strip() or len(name) > 120:
@@ -80,6 +89,7 @@ class Family(models.Model):
         else:
             member = members.create({"family_id": family.id, "user_id": identity.user_id.id})
         family._audit(actor, "invite", member)
+        family._notify_users(member.user_id, _("You have a family invitation."))
         return member.id
 
     @api.model
@@ -98,6 +108,7 @@ class Family(models.Model):
             raise ValidationError(_("Invitation is no longer pending."))
         member.write({"state": "active" if accept else "declined"})
         family._audit(actor, "accept" if accept else "decline", member)
+        family._notify_users(family.owner_id, _("A member has responded to your family invitation."))
         return True
 
     @api.model
@@ -113,6 +124,7 @@ class Family(models.Model):
             member._before_family_removal()
             member.write({"state": "removed"})
             family._audit(actor, "remove", member)
+            family._notify_users((family.owner_id | member.user_id) - actor, _("A family membership has been removed."))
         return True
 
     @api.model
@@ -146,6 +158,7 @@ class Family(models.Model):
                 member._before_family_removal()
             member.write({"state": target})
             family._audit(actor, "suspend" if suspended else "resume", member)
+            family._notify_users(member.user_id, _("Your family membership status has changed."))
         return True
 
     @api.model
@@ -159,6 +172,26 @@ class Family(models.Model):
             members.write({"state": "removed"})
             family.write({"archived": True})
             family._audit(actor, "archive")
+            family._notify_users(members.user_id, _("A family you joined has been archived."))
+        return True
+
+    @api.model
+    def _set_relationship(self, membership_id, relationship):
+        actor = self._actor()
+        if relationship not in ("unspecified", "spouse", "child", "parent", "sibling", "relative", "other"):
+            raise ValidationError(_("Invalid relationship."))
+        member = self.env["matjari.family.member"].sudo().search([
+            ("id", "=", membership_id), ("family_id.owner_id", "=", actor.id)], limit=1)
+        if not member:
+            raise AccessError(_("Membership unavailable."))
+        family = member.family_id
+        family._lock()
+        member.invalidate_recordset()
+        if family.archived or member.state not in ("pending", "active", "suspended"):
+            raise ValidationError(_("Current membership required."))
+        if member.relationship != relationship:
+            member.write({"relationship": relationship})
+            family._audit(actor, "relationship", member)
         return True
 
     @api.model
@@ -169,7 +202,7 @@ class Family(models.Model):
             ("user_id", "=", actor.id), ("state", "in", ["pending", "active", "suspended"])])
         return {
             "owned": [{"id": f.id, "name": f.name, "archived": f.archived, "members": [
-                {"id": m.id, "name": m.user_id.name, "state": m.state}
+                {"id": m.id, "name": m.user_id.name, "state": m.state, "relationship": m.relationship}
                 for m in f.member_ids]} for f in families],
             "memberships": [{"id": m.id, "family_id": m.family_id.id,
                 "family": m.family_id.name, "owner": m.family_id.owner_id.name,
@@ -183,6 +216,9 @@ class Member(models.Model):
 
     family_id = fields.Many2one("matjari.family", required=True, ondelete="restrict", index=True)
     user_id = fields.Many2one("res.users", required=True, ondelete="restrict", index=True)
+    relationship = fields.Selection([("unspecified", "Unspecified"), ("spouse", "Spouse"),
+        ("child", "Child"), ("parent", "Parent"), ("sibling", "Sibling"),
+        ("relative", "Relative"), ("other", "Other")], default="unspecified", required=True)
     state = fields.Selection([("pending", "Pending"), ("active", "Active"),
         ("declined", "Declined"), ("removed", "Removed"), ("suspended", "Suspended")], default="pending", required=True)
     _unique_member = models.Constraint("UNIQUE(family_id, user_id)", "Membership already exists.")
@@ -202,4 +238,4 @@ class Audit(models.Model):
     member_id = fields.Many2one("matjari.family.member", ondelete="restrict")
     event = fields.Selection([("create", "Create"), ("invite", "Invite"),
         ("accept", "Accept"), ("decline", "Decline"), ("remove", "Remove"),
-        ("rename", "Rename"), ("suspend", "Suspend"), ("resume", "Resume"), ("archive", "Archive")], required=True)
+        ("rename", "Rename"), ("suspend", "Suspend"), ("resume", "Resume"), ("archive", "Archive"), ("relationship", "Relationship")], required=True)

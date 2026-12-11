@@ -93,3 +93,5 @@ Purchase rules: `/family/v1/commerce/grant/purchase_rules` (grant_id, schedule, 
 Optional owner approval for each purchase binds one native order, amount, products and digest. It never raises a cap. See docs/purchase_approval.md.
 
 Family reports: `/family/v1/commerce/report` (family_id, start_date, end_date, optional membership_id/company_id/product_id/before_id). Separate currencies, owner-wide/member-own, gross/credits/net commitments, released and reserved totals, paginated source records. This is not an accounting or cash statement. See docs/reports.md.
+
+Membership relationship labels are optional and informational; no financial permission follows from a label. /family/v1/relationship updates the owner's label. Native mail notifications cover invitation, response, removal, suspension/resume, archive, grant configuration/revocation, committed purchase, cancellation, credits and approvals. No new notification engine; actual delivery depends on Odoo mail configuration. Expiry and low-cap scheduled alerts remain pending.

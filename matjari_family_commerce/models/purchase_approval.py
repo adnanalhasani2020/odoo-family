@@ -70,7 +70,7 @@ class PurchaseApproval(models.Model):
         row = rows.create({"grant_id": grant.id, "reference": reference, "digest": digest,
                            "amount": value, "product_ids": [(6, 0, products.ids)], "expires_at": expiry,
                            "details": details or {}})
-        self.env["matjari.family.limit.request"]._notify(grant.member_id.family_id.owner_id,
+        self.env["matjari.family"]._notify_users(grant.member_id.family_id.owner_id,
             _("A family purchase requires your approval."))
         return row._summary()
 
@@ -94,7 +94,7 @@ class PurchaseApproval(models.Model):
             grant._check_purchase_policy(grant.member_id.user_id, grant.company_id, row.product_ids)
         row.write({"state": "approved" if accept else "rejected", "decision_by": actor.id,
                    "decision_at": fields.Datetime.now()})
-        self.env["matjari.family.limit.request"]._notify(grant.member_id.user_id,
+        self.env["matjari.family"]._notify_users(grant.member_id.user_id,
             _("A decision has been made on your family purchase."))
         return row._summary()
 
