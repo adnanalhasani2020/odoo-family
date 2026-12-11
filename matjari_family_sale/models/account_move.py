@@ -44,6 +44,11 @@ class AccountMove(models.Model):
         if self._family_credit_frozen():
             raise UserError(_("A document used to restore a family cap is retained unchanged."))
 
+    def _family_validate_credit_line(self, sale_line, quantity):
+        """Goods require an installed stock evidence adapter, never an invoice alone."""
+        if sale_line.product_id.type != "service":
+            raise ValidationError(_("Install the family stock adapter and validate the physical return first."))
+
     def action_family_apply_credit(self):
         self.ensure_one()
         self.check_access("write")
@@ -113,6 +118,8 @@ class AccountMove(models.Model):
                 credited[sale.id] += line.quantity
                 if float_compare(credited[sale.id], src.quantity, precision_digits=6) > 0:
                     raise ValidationError(_("Credited quantity exceeds the original invoice."))
+        for sale_id, qty in credited.items():
+            note._family_validate_credit_line(source[sale_id].sale_line_ids, qty)
         total = order.currency_id.round(sum(notes.mapped("amount_total")))
         if float_compare(total, spend.amount, precision_rounding=rounding) > 0:
             raise ValidationError(_("Credit exceeds the original family commitment."))

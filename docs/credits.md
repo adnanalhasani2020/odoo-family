@@ -20,8 +20,6 @@ Applying a credit preserves the financial source: subsequent edits/reset/delete
 of the credited note or original invoice are blocked for key financial fields;
 re-invoicing the same linked sale and reversing applied credits are not supported.
 Normal reconciliation is not intended to be blocked but requires runtime tests.
-This recognizes posted accounting credit, not proof of cash refund or physical
-stock return. Return pickings, payments, multi-invoice allocation, rounding/tax
-edge cases, foreign currency, corrective reversals and POS remain unimplemented.
+This recognizes posted accounting credit, not proof of cash refund. Goods require the optional native stock evidence adapter (see docs/stock.md); without it they fail closed. Payments, multi-invoice allocation, rounding/tax edge cases, foreign currency, corrective reversals and POS remain unimplemented.
 Do not use commercially until transaction/concurrency, access, accounting and
 stock workflow tests succeed on the actual Odoo version and installed addons.

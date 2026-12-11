@@ -11,6 +11,7 @@ branch of its independent repository before installing matjari_family.
   cumulative spending cap, reservation/settlement interface. Optional native Sale adapter; no POS interception.
 
 - matjari_family_sale: native buyer quotation and merchant confirmation; see docs/sale.md.
+- matjari_family_stock: optional native delivery/return evidence adapter; see docs/stock.md.
 
 Install by adding this repository and the phone identity repository to addons_path,
 updating the Apps list, and installing the desired module. Use a fresh test database.
@@ -72,4 +73,4 @@ Periodic API: /family/v1/commerce/grant/periods (grant_id, limits), /family/v1/c
 
 Limit increases: authenticated /family/v1/commerce/limit_requests (before_id optional), /submit (grant_id, kind, proposed, reason optional), /decide (request_id, accept), /withdraw (request_id), all under that prefix. kind is total/daily/weekly/monthly. See docs/limit_requests.md.
 
-Credit notes: the sale adapter supports explicitly applying eligible native posted credit notes to family caps, with immutable source links and cumulative credit validation. See docs/credits.md. No separate refund/accounting document is created.
+Credit notes: the sale adapter supports explicitly applying eligible native posted credit notes to family caps, with immutable source links and cumulative credit validation. See docs/credits.md. No separate refund/accounting document is created. Goods credits now require completed physical return evidence through the stock adapter.
