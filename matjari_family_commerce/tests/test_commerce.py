@@ -403,3 +403,23 @@ class TestCommerce(TransactionCase):
         families.with_user(owner)._archive_family(fid)
         with self.assertRaises(AccessError):
             service._catalog(fid, scope.id)
+
+    def test_archived_family_has_no_new_commerce_scopes(self):
+        users = self.env["res.users"]
+        owner = users.create({"name": "Archive owner", "login": "commerce-archive-owner"})
+        buyer = users.create({"name": "Archive buyer", "login": "commerce-archive-buyer"})
+        identity = self.env["matjari.phone.identity"].sudo()
+        identity._bind(owner, "+967700000061", "sms")
+        identity._bind(buyer, "+967700000062", "sms")
+        families = self.env["matjari.family"]
+        fid = families.with_user(owner)._create_family("Archive test")
+        mid = families.with_user(owner)._invite(fid, "+967700000062")
+        families.with_user(buyer)._respond(mid, True)
+        scope = self.env["matjari.family.merchant.scope"].create({
+            "company_id": self.env.company.id, "sponsor_id": owner.id, "approved": True})
+        grants = self.env["matjari.family.grant"].with_user(owner)
+        self.assertTrue(grants._scopes(fid))
+        families.with_user(owner)._archive_family(fid)
+        self.assertFalse(grants._scopes(fid))
+        with self.assertRaises(AccessError):
+            grants._catalog_scope(fid, scope.id)

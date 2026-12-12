@@ -17,7 +17,7 @@ class MerchantScope(models.Model):
         partner_id = sponsor.sudo().partner_id.id
         if not partner_id:
             return set()
-        domain = [("partner_id", "=", partner_id), ("company_id", "in", self.env["res.company"].sudo().search([("id", ">", after_company_id)]).ids)]
+        domain = [("partner_id", "=", partner_id), ("company_id", "in", self.env["res.company"].sudo().with_context({}).search([("id", ">", after_company_id), ("active", "=", True)]).ids)]
         if company_id is not None:
             domain.append(("company_id", "=", company_id))
         # Clear client context and aggregate only merchant identities.
@@ -34,9 +34,11 @@ class MerchantScope(models.Model):
         family = self.env["matjari.family"]._owned(family_id)
         if type(after_company_id) is not int or not 0 <= after_company_id <= 2147483647:
             raise ValidationError(_("Invalid pagination cursor."))
+        if family.archived:
+            return {"rows": [], "next_after_company_id": None}
         sponsor = family.owner_id
         scopes = self.sudo().with_context({}).search([
-            ("sponsor_id", "=", sponsor.id), ("company_id", "in", self.env["res.company"].sudo().search([("id", ">", after_company_id)]).ids)])
+            ("sponsor_id", "=", sponsor.id), ("company_id", "in", self.env["res.company"].sudo().with_context({}).search([("id", ">", after_company_id), ("active", "=", True)]).ids)])
         scope_by_company = {scope.company_id.id: scope for scope in scopes}
         evidenced = self._family_merchant_evidence(sponsor, after_company_id=after_company_id)
         ids = sorted(evidenced | set(scope_by_company))
@@ -59,7 +61,13 @@ class MerchantScope(models.Model):
         """Request approval using the existing scope, never create a customer."""
         family = self.env["matjari.family"]._owned(family_id)
         family._lock()
+        if family.archived:
+            raise AccessError(_("Archived family."))
         sponsor = family.owner_id
+        company = self.env["res.company"].sudo().with_context({}).search([
+            ("id", "=", company_id), ("active", "=", True)], limit=1)
+        if not company:
+            raise AccessError(_("Merchant not available."))
         scopes = self.sudo().with_context({})
         existing = scopes.search([("sponsor_id", "=", sponsor.id),
                                   ("company_id", "=", company_id)], limit=1)
@@ -68,9 +76,6 @@ class MerchantScope(models.Model):
                     "status": "approved" if existing.approved else "not_approved"}
         if company_id not in self._family_merchant_evidence(sponsor, company_id=company_id):
             raise AccessError(_("No eligible existing merchant relationship."))
-        company = self.env["res.company"].sudo().browse(company_id).exists()
-        if not company:
-            raise AccessError(_("Merchant not available."))
         # The evidence check authorizes this narrowly scoped create only.
         # An existing scope's approval is never changed by a platform owner.
         scope = scopes.with_context(allowed_company_ids=[company.id]).with_company(company).create({
