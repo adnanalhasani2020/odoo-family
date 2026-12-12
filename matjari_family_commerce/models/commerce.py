@@ -266,8 +266,11 @@ class FamilyGrant(models.Model):
     @api.model
     def _scopes(self, family_id):
         family = self.env["matjari.family"]._owned(family_id)
-        scopes = self.env["matjari.family.merchant.scope"].sudo().search([
-            ("sponsor_id", "=", family.owner_id.id), ("approved", "=", True)])
+        if family.archived:
+            return []
+        scopes = self.env["matjari.family.merchant.scope"].sudo().with_context({}).search([
+            ("sponsor_id", "=", family.owner_id.id), ("approved", "=", True),
+            ("company_id.active", "=", True)])
         return [{"id": s.id, "merchant": s.company_id.name, "currency": s.company_id.currency_id.name} for s in scopes]
 
     @api.model
@@ -276,7 +279,8 @@ class FamilyGrant(models.Model):
         if family.archived:
             raise AccessError(_("Archived family."))
         scope = self.env["matjari.family.merchant.scope"].sudo().with_context({}).search([
-            ("id", "=", scope_id), ("sponsor_id", "=", family.owner_id.id), ("approved", "=", True)], limit=1)
+            ("id", "=", scope_id), ("sponsor_id", "=", family.owner_id.id), ("approved", "=", True),
+            ("company_id.active", "=", True)], limit=1)
         if not scope:
             raise AccessError(_("Merchant not available."))
         return scope
@@ -356,8 +360,8 @@ class FamilyGrant(models.Model):
         if not scope:
             raise AccessError(_("Merchant not available."))
         scope._lock()
-        if not scope.approved:
-            raise AccessError(_("Merchant approval required."))
+        if not scope.approved or not scope.company_id.active:
+            raise AccessError(_("Active merchant approval required."))
         if mode not in ("all", "allow", "deny"):
             raise ValidationError(_("Invalid product rule."))
         products = self._products(scope.company_id, product_ids)
@@ -440,6 +444,8 @@ class FamilyGrant(models.Model):
         identities = self.env["matjari.phone.identity"].sudo()
         if g.revoked or member.family_id.archived or member.state != "active":
             status = "revoked"
+        elif not g.company_id.active:
+            status = "merchant_unavailable"
         elif not g.scope_id.approved:
             status = "merchant_unapproved"
         elif (not owner.active or not member.user_id.active or
@@ -553,6 +559,8 @@ class FamilyGrant(models.Model):
             raise AccessError(_("Wrong buyer or merchant."))
         if not buyer.active or not member.family_id.owner_id.active or not grant.env["matjari.phone.identity"].sudo().search_count([("user_id", "=", buyer.id)]) or not grant.env["matjari.phone.identity"].sudo().search_count([("user_id", "=", member.family_id.owner_id.id)]):
             raise AccessError(_("Verified active accounts required."))
+        if not scope.company_id.active:
+            raise AccessError(_("Merchant unavailable."))
         if grant.currency_id != company.currency_id:
             raise ValidationError(_("Merchant currency changed."))
         selected = set(grant._products(company, products.ids).ids)
