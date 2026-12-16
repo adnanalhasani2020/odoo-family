@@ -9,10 +9,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PYTHON="${PYTHON:-python3}"
 PROFILE="${1:-full}"
 case "$PROFILE" in
-  core) MODULES=matjari_phone_identity,matjari_family,matjari_family_commerce
-        TAGS=/matjari_family,/matjari_family_commerce ;;
-  full) MODULES=matjari_phone_identity,matjari_family,matjari_family_commerce,matjari_family_sale,matjari_family_stock,matjari_family_pos
-        TAGS=/matjari_family,/matjari_family_commerce,/matjari_family_sale,/matjari_family_stock,/matjari_family_pos ;;
+  core) MODULES=matjari_phone_identity,matjari_family,matjari_family_commerce,matjari_family_chat
+        TAGS=/matjari_family,/matjari_family_commerce,/matjari_family_chat ;;
+  full) MODULES=matjari_phone_identity,matjari_family,matjari_family_commerce,matjari_family_sale,matjari_family_stock,matjari_family_pos,matjari_family_chat
+        TAGS=/matjari_family,/matjari_family_commerce,/matjari_family_sale,/matjari_family_stock,/matjari_family_pos,/matjari_family_chat ;;
   *) echo "Usage: $0 [core|full]" >&2; exit 2 ;;
 esac
 ODOO_ROOT="$(cd "$ODOO_ROOT" && pwd)"
