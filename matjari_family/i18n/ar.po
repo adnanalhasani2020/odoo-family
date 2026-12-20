@@ -1,0 +1,74 @@
+# Arabic translation of matjari_family.
+msgid ""
+msgstr ""
+"Project-Id-Version: Odoo 20.0\n"
+"Language: ar\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=6; plural=(n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 ? 4 : 5);\n"
+
+#. module: matjari_family
+#: model:ir.model.fields,field_description:matjari_family.field_matjari_family_audit__actor_id
+msgid "Actor"
+msgstr "منفّذ الإجراء"
+
+#. module: matjari_family
+#: model:ir.model.fields,field_description:matjari_family.field_matjari_family__archived
+msgid "Archived"
+msgstr "مؤرشف"
+
+#. module: matjari_family
+#: model:ir.model.fields,field_description:matjari_family.field_matjari_family_audit__event
+msgid "Event"
+msgstr "الحدث"
+
+#. module: matjari_family
+#: model:ir.actions.act_window,name:matjari_family.action_family
+#: model:ir.ui.menu,name:matjari_family.menu_family
+#: model:ir.ui.menu,name:matjari_family.menu_family_root
+msgid "Families"
+msgstr "الأسر"
+
+#. module: matjari_family
+#: model:ir.model.fields,field_description:matjari_family.field_matjari_family_audit__family_id
+#: model:ir.model.fields,field_description:matjari_family.field_matjari_family_member__family_id
+msgid "Family"
+msgstr "الأسرة"
+
+#. module: matjari_family
+#: model:ir.model.fields,field_description:matjari_family.field_matjari_family_audit__member_id
+msgid "Member"
+msgstr "العضو"
+
+#. module: matjari_family
+#: model:ir.actions.act_window,name:matjari_family.action_family_audit
+#: model:ir.ui.menu,name:matjari_family.menu_family_audit
+msgid "Membership Audit"
+msgstr "سجل العضويات"
+
+#. module: matjari_family
+#: model:ir.model.fields,field_description:matjari_family.field_matjari_family__name
+msgid "Name"
+msgstr "الاسم"
+
+#. module: matjari_family
+#: model:ir.model.fields,field_description:matjari_family.field_matjari_family__owner_id
+msgid "Owner"
+msgstr "رب الأسرة"
+
+#. module: matjari_family
+#: model:ir.model.fields,field_description:matjari_family.field_matjari_family_member__relationship
+msgid "Relationship"
+msgstr "صلة القرابة"
+
+#. module: matjari_family
+#: model:ir.model.fields,field_description:matjari_family.field_matjari_family_member__state
+msgid "State"
+msgstr "الحالة"
+
+#. module: matjari_family
+#: model:ir.model.fields,field_description:matjari_family.field_matjari_family_invite_guard__user_id
+#: model:ir.model.fields,field_description:matjari_family.field_matjari_family_member__user_id
+msgid "User"
+msgstr "المستخدم"

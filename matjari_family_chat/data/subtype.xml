@@ -1,0 +1,8 @@
+<odoo noupdate="1">
+    <record id="mt_family_chat" model="mail.message.subtype">
+        <field name="name">Family private conversation</field>
+        <field name="res_model">matjari.family.member</field>
+        <field name="internal" eval="True"/>
+        <field name="default" eval="False"/>
+    </record>
+</odoo>

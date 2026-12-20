@@ -1,0 +1,226 @@
+# Arabic translation of matjari_family_commerce.
+msgid ""
+msgstr ""
+"Project-Id-Version: Odoo 20.0\n"
+"Language: ar\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=6; plural=(n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 ? 4 : 5);\n"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_grant_audit__actor_id
+msgid "Actor"
+msgstr "منفّذ الإجراء"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_purchase_approval__amount
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_spend__amount
+msgid "Amount"
+msgstr "المبلغ"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_merchant_scope__approved
+msgid "Approved"
+msgstr "معتمد"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_grant__category_mode
+msgid "Category Mode"
+msgstr "سياسة الفئات"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_merchant_scope__company_id
+msgid "Company"
+msgstr "الشركة"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_purchase_approval__consumed_at
+msgid "Consumed At"
+msgstr "وقت الاستخدام"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_budget__currency_id
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_grant__currency_id
+msgid "Currency"
+msgstr "العملة"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_budget__daily_limit
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_grant__daily_limit
+msgid "Daily Limit"
+msgstr "السقف اليومي"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_limit_request__decision_by
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_purchase_approval__decision_by
+msgid "Decision By"
+msgstr "صاحب القرار"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_grant_audit__details
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_purchase_approval__details
+msgid "Details"
+msgstr "التفاصيل"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_budget__enabled
+msgid "Enabled"
+msgstr "مفعّل"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_grant__ends_at
+msgid "Ends At"
+msgstr "وقت الانتهاء"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_grant_audit__event
+msgid "Event"
+msgstr "الحدث"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_limit_request__expires_at
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_purchase_approval__expires_at
+msgid "Expires At"
+msgstr "انتهاء الصلاحية"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_budget__family_id
+msgid "Family"
+msgstr "الأسرة"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_grant_audit__grant_id
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_limit_request__grant_id
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_purchase_approval__grant_id
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_spend__grant_id
+msgid "Grant"
+msgstr "التفويض"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_limit_request__kind
+msgid "Kind"
+msgstr "النوع"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_budget__limit_amount
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_grant__limit_amount
+msgid "Limit Amount"
+msgstr "السقف المالي"
+
+#. module: matjari_family_commerce
+#: model:ir.actions.act_window,name:matjari_family_commerce.action_limit_requests
+#: model:ir.ui.menu,name:matjari_family_commerce.menu_limit_requests
+msgid "Limit increase requests"
+msgstr "طلبات رفع السقف"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_grant__member_id
+msgid "Member"
+msgstr "العضو"
+
+#. module: matjari_family_commerce
+#: model:ir.actions.act_window,name:matjari_family_commerce.action_scope
+#: model:ir.ui.menu,name:matjari_family_commerce.menu_scope
+msgid "Merchant approvals"
+msgstr "اعتماد المتاجر"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_grant__mode
+msgid "Mode"
+msgstr "نوع التفويض"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_budget__monthly_limit
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_grant__monthly_limit
+msgid "Monthly Limit"
+msgstr "السقف الشهري"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_limit_request__old_limit
+msgid "Old Limit"
+msgstr "السقف السابق"
+
+#. module: matjari_family_commerce
+#: model:ir.actions.act_window,name:matjari_family_commerce.action_grant_audit
+#: model:ir.ui.menu,name:matjari_family_commerce.menu_grant_audit
+msgid "Permission audit"
+msgstr "سجل التفويضات"
+
+#. module: matjari_family_commerce
+#: model:ir.actions.act_window,name:matjari_family_commerce.action_purchase_approvals
+#: model:ir.ui.menu,name:matjari_family_commerce.menu_purchase_approvals
+msgid "Purchase approvals"
+msgstr "موافقات الشراء"
+
+#. module: matjari_family_commerce
+#: model:ir.actions.act_window,name:matjari_family_commerce.action_grant
+#: model:ir.ui.menu,name:matjari_family_commerce.menu_grant
+msgid "Purchase permissions"
+msgstr "تفويضات الشراء"
+
+#. module: matjari_family_commerce
+#: model:ir.actions.act_window,name:matjari_family_commerce.action_spend
+#: model:ir.ui.menu,name:matjari_family_commerce.menu_spend
+msgid "Purchase reservations"
+msgstr "حجوزات الشراء"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_limit_request__reason
+msgid "Reason"
+msgstr "السبب"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_purchase_approval__reference
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_spend__reference
+msgid "Reference"
+msgstr "المرجع"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_spend__refunded_amount
+msgid "Refunded Amount"
+msgstr "المبلغ المسترد"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_limit_request__requested_limit
+msgid "Requested Limit"
+msgstr "السقف المطلوب"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_grant__revoked
+msgid "Revoked"
+msgstr "ملغى"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_spend__settled_at
+msgid "Settled At"
+msgstr "وقت التسوية"
+
+#. module: matjari_family_commerce
+#: model:ir.actions.act_window,name:matjari_family_commerce.action_budget
+#: model:ir.ui.menu,name:matjari_family_commerce.menu_budget
+msgid "Shared family budgets"
+msgstr "ميزانيات الأسر المشتركة"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_merchant_scope__sponsor_id
+msgid "Sponsor"
+msgstr "المسؤول عن الحساب"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_grant__starts_at
+msgid "Starts At"
+msgstr "وقت البدء"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_limit_request__state
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_purchase_approval__state
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_spend__state
+msgid "State"
+msgstr "الحالة"
+
+#. module: matjari_family_commerce
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_budget__weekly_limit
+#: model:ir.model.fields,field_description:matjari_family_commerce.field_matjari_family_grant__weekly_limit
+msgid "Weekly Limit"
+msgstr "السقف الأسبوعي"

@@ -11,7 +11,7 @@
         <field name="model">matjari.family</field>
         <field name="arch" type="xml">
             <form create="0" edit="0" delete="0"><sheet><group><field name="name"/><field name="owner_id"/><field name="archived"/></group>
-            <field name="member_ids"><list><field name="user_id"/><field name="relationship"/><field name="state"/></list></field>
+            <field name="member_ids"><list><field name="user_id"/><field name="relationship"/><field name="state" widget="badge" decoration-success="state == 'active'" decoration-warning="state == 'pending'" decoration-muted="state in ('removed', 'suspended', 'declined')"/></list></field>
             </sheet></form>
         </field>
     </record>
