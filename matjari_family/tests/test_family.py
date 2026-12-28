@@ -84,3 +84,28 @@ class TestFamily(TransactionCase):
         self.assertTrue(service.browse(fid).archived)
         with self.assertRaises(ValidationError):
             service.with_user(owner)._invite(fid, "+967700000082")
+
+    def test_one_owner_can_manage_multiple_independent_families(self):
+        users = self.env["res.users"]
+        owner = users.create({"name": "Multiple families owner", "login": "family-multi-owner"})
+        member = users.create({"name": "Multiple families member", "login": "family-multi-member"})
+        identity = self.env["matjari.phone.identity"].sudo()
+        identity._bind(owner, "+967700000091", "sms")
+        identity._bind(member, "+967700000092", "sms")
+        service = self.env["matjari.family"]
+        first = service.with_user(owner)._create_family("First family")
+        second = service.with_user(owner)._create_family("Second family")
+        self.assertNotEqual(first, second)
+        self.assertEqual({row["id"] for row in service.with_user(owner)._list_for_actor()["owned"]},
+                         {first, second})
+        first_membership = service.with_user(owner)._invite(first, "+967700000092")
+        second_membership = service.with_user(owner)._invite(second, "+967700000092")
+        self.assertNotEqual(first_membership, second_membership)
+        service.with_user(member)._respond(first_membership, True)
+        service.with_user(member)._respond(second_membership, True)
+        service.with_user(owner)._archive_family(first)
+        self.assertEqual(service.browse(first).member_ids.state, "removed")
+        self.assertEqual(service.browse(second).member_ids.state, "active")
+        self.assertFalse(service.browse(second).archived)
+        with self.assertRaises(AccessError):
+            service.with_user(member)._rename_family(second, "Unauthorized")
